@@ -1,0 +1,447 @@
+"use client";
+
+import React from "react";
+import { DESIGN_TOKENS } from "@/lib/tokens";
+import { Participant, ParticipantCategory } from "@/types";
+import { CATEGORY_LABELS } from "./validation";
+
+interface Props {
+  value: Participant;
+  onChange: (next: Participant) => void;
+  errors?: Record<string, string>;
+  lockEmail?: boolean;
+  labelPrefix?: string;
+}
+
+const inputCls =
+  "mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#00D4FF] focus:outline-none";
+const labelCls = "block text-xs font-medium text-[#AAB4C8]";
+
+export function ParticipantFormFields({
+  value,
+  onChange,
+  errors = {},
+  lockEmail = false,
+  labelPrefix = "",
+}: Props) {
+  const update = <K extends keyof Participant>(field: K, val: Participant[K]) => {
+    onChange({ ...value, [field]: val });
+  };
+
+  const errMsg = (k: string) =>
+    errors[k] ? <p className="mt-1 text-xs text-rose-400">{errors[k]}</p> : null;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls}>{labelPrefix}Full Name *</label>
+          <input
+            type="text"
+            value={value.full_name}
+            onChange={(e) => update("full_name", e.target.value)}
+            placeholder="e.g. Aarav Sharma"
+            className={inputCls}
+          />
+          {errMsg("full_name")}
+        </div>
+        <div>
+          <label className={labelCls}>{labelPrefix}Email Address *</label>
+          <input
+            type="email"
+            value={value.email}
+            disabled={lockEmail}
+            onChange={(e) => update("email", e.target.value)}
+            placeholder="name@example.com"
+            className={`${inputCls} ${lockEmail ? "opacity-70 cursor-not-allowed" : ""}`}
+          />
+          {errMsg("email")}
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls}>Mobile Number *</label>
+          <input
+            type="tel"
+            value={value.phone}
+            onChange={(e) => update("phone", e.target.value)}
+            placeholder="+91 9876543210"
+            className={inputCls}
+          />
+          {errMsg("phone")}
+        </div>
+        <div>
+          <label className={labelCls}>Participant Category *</label>
+          <select
+            value={value.participant_category}
+            onChange={(e) => update("participant_category", e.target.value as ParticipantCategory)}
+            className={inputCls}
+          >
+            {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
+              <option key={k} value={k}>
+                {lbl}
+              </option>
+            ))}
+          </select>
+          {errMsg("participant_category")}
+        </div>
+      </div>
+
+      {/* Location */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div>
+          <label className={labelCls}>Country *</label>
+          <input
+            type="text"
+            value={value.country || "India"}
+            onChange={(e) => update("country", e.target.value)}
+            className={inputCls}
+          />
+          {errMsg("country")}
+        </div>
+        <div>
+          <label className={labelCls}>State *</label>
+          {value.country.toLowerCase() === "india" ? (
+            <select
+              value={value.state}
+              onChange={(e) => update("state", e.target.value)}
+              className={inputCls}
+            >
+              <option value="">Select State</option>
+              {DESIGN_TOKENS.indianStates.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="text"
+              value={value.state}
+              onChange={(e) => update("state", e.target.value)}
+              className={inputCls}
+            />
+          )}
+          {errMsg("state")}
+        </div>
+        <div>
+          <label className={labelCls}>City *</label>
+          <input
+            type="text"
+            value={value.city}
+            onChange={(e) => update("city", e.target.value)}
+            placeholder="e.g. Bengaluru"
+            className={inputCls}
+          />
+          {errMsg("city")}
+        </div>
+      </div>
+
+      {/* Dynamic Conditional Fields by Category */}
+      {value.participant_category === "college_student" && (
+        <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">College Student Details</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>College / University Name *</label>
+              <input
+                type="text"
+                value={value.college_name || ""}
+                onChange={(e) => update("college_name", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("college_name")}
+            </div>
+            <div>
+              <label className={labelCls}>Degree / Course *</label>
+              <input
+                type="text"
+                value={value.degree || ""}
+                onChange={(e) => update("degree", e.target.value)}
+                placeholder="e.g. B.Tech / Diploma / MCA"
+                className={inputCls}
+              />
+              {errMsg("degree")}
+            </div>
+            <div>
+              <label className={labelCls}>Branch / Department *</label>
+              <input
+                type="text"
+                value={value.branch || ""}
+                onChange={(e) => update("branch", e.target.value)}
+                placeholder="e.g. Computer Science"
+                className={inputCls}
+              />
+              {errMsg("branch")}
+            </div>
+            <div>
+              <label className={labelCls}>Current Year of Study *</label>
+              <input
+                type="text"
+                value={value.current_year_of_study || ""}
+                onChange={(e) => update("current_year_of_study", e.target.value)}
+                placeholder="e.g. 3rd Year"
+                className={inputCls}
+              />
+              {errMsg("current_year_of_study")}
+            </div>
+            <div>
+              <label className={labelCls}>Expected Graduation Year *</label>
+              <input
+                type="number"
+                value={value.graduation_year ?? ""}
+                onChange={(e) =>
+                  update("graduation_year", e.target.value ? Number(e.target.value) : null)
+                }
+                placeholder="2027"
+                className={inputCls}
+              />
+              {errMsg("graduation_year")}
+            </div>
+            <div>
+              <label className={labelCls}>College City *</label>
+              <input
+                type="text"
+                value={value.college_city || ""}
+                onChange={(e) => update("college_city", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("college_city")}
+            </div>
+            <div>
+              <label className={labelCls}>College State *</label>
+              <select
+                value={value.college_state || ""}
+                onChange={(e) => update("college_state", e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Select College State</option>
+                {DESIGN_TOKENS.indianStates.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+              {errMsg("college_state")}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {value.participant_category === "recent_graduate" && (
+        <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">Recent Graduate Details</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>College / University *</label>
+              <input
+                type="text"
+                value={value.college_name || ""}
+                onChange={(e) => update("college_name", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("college_name")}
+            </div>
+            <div>
+              <label className={labelCls}>Degree *</label>
+              <input
+                type="text"
+                value={value.degree || ""}
+                onChange={(e) => update("degree", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("degree")}
+            </div>
+            <div>
+              <label className={labelCls}>Branch *</label>
+              <input
+                type="text"
+                value={value.branch || ""}
+                onChange={(e) => update("branch", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("branch")}
+            </div>
+            <div>
+              <label className={labelCls}>Graduation Year *</label>
+              <input
+                type="number"
+                value={value.graduation_year ?? ""}
+                onChange={(e) =>
+                  update("graduation_year", e.target.value ? Number(e.target.value) : null)
+                }
+                placeholder="2025"
+                className={inputCls}
+              />
+              {errMsg("graduation_year")}
+            </div>
+            <div className="sm:col-span-2">
+              <label className={labelCls}>Current Occupation *</label>
+              <input
+                type="text"
+                value={value.current_occupation || ""}
+                onChange={(e) => update("current_occupation", e.target.value)}
+                placeholder="e.g. Junior Backend Developer / Job Seeker"
+                className={inputCls}
+              />
+              {errMsg("current_occupation")}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {value.participant_category === "working_professional" && (
+        <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">Working Professional Details</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Current Organisation *</label>
+              <input
+                type="text"
+                value={value.organisation || ""}
+                onChange={(e) => update("organisation", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("organisation")}
+            </div>
+            <div>
+              <label className={labelCls}>Job Designation *</label>
+              <input
+                type="text"
+                value={value.designation || ""}
+                onChange={(e) => update("designation", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("designation")}
+            </div>
+            <div>
+              <label className={labelCls}>Years of Professional Experience *</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={value.experience_years ?? ""}
+                onChange={(e) =>
+                  update("experience_years", e.target.value === "" ? null : Number(e.target.value))
+                }
+                className={inputCls}
+              />
+              {errMsg("experience_years")}
+            </div>
+            <div>
+              <label className={labelCls}>Industry / Domain *</label>
+              <input
+                type="text"
+                value={value.industry_domain || ""}
+                onChange={(e) => update("industry_domain", e.target.value)}
+                placeholder="e.g. Healthcare, FinTech, SaaS"
+                className={inputCls}
+              />
+              {errMsg("industry_domain")}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {value.participant_category === "freelancer" && (
+        <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+            Freelancer / Independent Developer Details
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Current Occupation *</label>
+              <input
+                type="text"
+                value={value.current_occupation || ""}
+                onChange={(e) => update("current_occupation", e.target.value)}
+                placeholder="e.g. Full-Stack Consultant"
+                className={inputCls}
+              />
+              {errMsg("current_occupation")}
+            </div>
+            <div>
+              <label className={labelCls}>Primary Technical Skills (comma-separated) *</label>
+              <input
+                type="text"
+                value={(value.primary_skills || []).join(", ")}
+                onChange={(e) =>
+                  update(
+                    "primary_skills",
+                    e.target.value
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  )
+                }
+                placeholder="Go, TypeScript, PostgreSQL"
+                className={inputCls}
+              />
+              {errMsg("primary_skills")}
+            </div>
+            <div>
+              <label className={labelCls}>Portfolio URL (optional)</label>
+              <input
+                type="url"
+                value={value.portfolio_url || ""}
+                onChange={(e) => update("portfolio_url", e.target.value)}
+                placeholder="https://..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>GitHub URL (optional)</label>
+              <input
+                type="url"
+                value={value.github_url || ""}
+                onChange={(e) => update("github_url", e.target.value)}
+                placeholder="https://github.com/..."
+                className={inputCls}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className={labelCls}>LinkedIn URL (optional)</label>
+              <input
+                type="url"
+                value={value.linkedin_url || ""}
+                onChange={(e) => update("linkedin_url", e.target.value)}
+                placeholder="https://linkedin.com/in/..."
+                className={inputCls}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {value.participant_category === "other" && (
+        <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">Participant Details</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Current Occupation *</label>
+              <input
+                type="text"
+                value={value.current_occupation || ""}
+                onChange={(e) => update("current_occupation", e.target.value)}
+                className={inputCls}
+              />
+              {errMsg("current_occupation")}
+            </div>
+            <div>
+              <label className={labelCls}>Technical Background *</label>
+              <input
+                type="text"
+                value={value.technical_background || ""}
+                onChange={(e) => update("technical_background", e.target.value)}
+                placeholder="e.g. Self-taught web & Python builder"
+                className={inputCls}
+              />
+              {errMsg("technical_background")}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,26 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Dependencies
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+
+# Go build outputs
+backend/bin/
+backend/*.exe
+backend/coverage.out
+
+# Logs & temp
+*.log
+tmp/
+scratch/
+pgdata/
+
+# OS
+.DS_Store
+Thumbs.db

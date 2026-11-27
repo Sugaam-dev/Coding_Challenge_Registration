@@ -1,0 +1,164 @@
+export type RegistrationType = "solo" | "team_2" | "team_4";
+
+export type ParticipantCategory =
+  | "college_student"
+  | "recent_graduate"
+  | "working_professional"
+  | "freelancer"
+  | "other";
+
+export interface EventPrize {
+  rank: number;
+  title: string;
+  amount_inr: number;
+  status: string;
+}
+
+export interface EventFAQ {
+  q: string;
+  a: string;
+}
+
+export interface EventConfig {
+  id: string;
+  slug: string;
+  name: string;
+  organiser: string;
+  tagline: string;
+  description: string;
+  is_registration_open: boolean;
+  registration_capacity?: number | null;
+  registration_deadline?: string | null;
+  event_start_date?: string | null;
+  finale_date?: string | null;
+  finale_venue?: string | null;
+  solo_fee_inr: number;
+  team2_fee_inr: number;
+  team4_fee_inr: number;
+  prize_pool_total_inr: number;
+  prize_pool_confirmed: boolean;
+  prizes: EventPrize[];
+  faqs: EventFAQ[];
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  social_links: Record<string, string>;
+  announcement_banner?: string | null;
+  refund_policy?: string | null;
+  terms_version: string;
+  privacy_version: string;
+}
+
+export interface ChallengeDemoScenario {
+  title: string;
+  steps: string[];
+}
+
+export interface Challenge {
+  id: string;
+  event_id: string;
+  slug: string;
+  code: string;
+  sector: string;
+  title: string;
+  short_summary: string;
+  problem_statement: string;
+  what_to_build: string[];
+  expected_features: string[];
+  live_demo_scenario: ChallengeDemoScenario;
+  expected_social_impact: string;
+  important_notes?: string | null;
+  deliverables: string[];
+  accent_color: string;
+  sort_order: number;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  full_name?: string;
+  phone?: string;
+  email_verified: boolean;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: "super_admin" | "event_manager" | "finance_manager" | "read_only_analyst";
+  is_active: boolean;
+}
+
+export interface Participant {
+  id?: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  participant_category: ParticipantCategory;
+  college_name?: string;
+  degree?: string;
+  branch?: string;
+  current_year_of_study?: string;
+  graduation_year?: number | null;
+  college_city?: string;
+  college_state?: string;
+  organisation?: string;
+  designation?: string;
+  experience_years?: number | null;
+  industry_domain?: string;
+  current_occupation?: string;
+  primary_skills?: string[];
+  technical_background?: string;
+  portfolio_url?: string;
+  github_url?: string;
+  linkedin_url?: string;
+  city: string;
+  state: string;
+  country: string;
+  is_team_leader: boolean;
+}
+
+export interface TeamInfo {
+  team_name: string;
+  primary_languages: string[];
+  technical_skills: string[];
+  tech_stack: string[];
+  github_url?: string;
+  linkedin_url?: string;
+  technical_interests?: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  registration_id: string;
+  order_id: string;
+  transaction_id?: string;
+  amount: number;
+  currency: string;
+  provider: string;
+  payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";
+  provider_reference?: string;
+  failure_reason?: string;
+  verified_at?: string;
+  created_at: string;
+}
+
+export interface Registration {
+  id: string;
+  registration_code: string;
+  challenge_id: string;
+  challenge_slug: string;
+  challenge_title: string;
+  challenge_sector: string;
+  registration_type: RegistrationType;
+  team_size: number;
+  team_name?: string;
+  team_leader_email: string;
+  total_amount: number;
+  currency: string;
+  registration_status: "DRAFT" | "PENDING_PAYMENT" | "PAYMENT_PROCESSING" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
+  payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";
+  confirmed_at?: string;
+  created_at: string;
+  participants?: Participant[];
+  payments?: PaymentRecord[];
+}

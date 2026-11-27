@@ -1,0 +1,1108 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Download,
+  Edit3,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  FALLBACK_CHALLENGES,
+  FALLBACK_EVENT,
+  fetchCurrentEvent,
+  trackAnalyticsEvent,
+} from "@/services/eventService";
+import {
+  Challenge,
+  EventConfig,
+  Participant,
+  PaymentRecord,
+  Registration,
+  RegistrationType,
+  TeamInfo,
+} from "@/types";
+import { ParticipantFormFields } from "./ParticipantFormFields";
+import { OtpAuthInline } from "./OtpAuthInline";
+import { CATEGORY_LABELS, emptyParticipant, validateParticipant } from "./validation";
+
+const STEP_LABELS = [
+  "Registration Type",
+  "Challenge",
+  "Team Leader",
+  "Team Members",
+  "Team Info",
+  "Review",
+  "Payment",
+  "Confirmed",
+];
+
+const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
+
+export function RegistrationWizard() {
+  const searchParams = useSearchParams();
+  const { user, refetchUser } = useAuth();
+
+  const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
+  const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
+
+  const [step, setStep] = useState<number>(1);
+  const [regType, setRegType] = useState<RegistrationType>("team_2");
+  const [challengeSlug, setChallengeSlug] = useState<string>("medicine");
+  const [leader, setLeader] = useState<Participant>(() => emptyParticipant(true));
+  const [members, setMembers] = useState<Participant[]>(() => [emptyParticipant(false)]);
+  const [teamInfo, setTeamInfo] = useState<TeamInfo>({
+    team_name: "",
+    primary_languages: [],
+    technical_skills: [],
+    tech_stack: [],
+    github_url: "",
+    linkedin_url: "",
+    technical_interests: "",
+  });
+
+  const [consent, setConsent] = useState({
+    accurate: false,
+    rules: false,
+    terms: false,
+    privacy: false,
+  });
+
+  const [fieldErrors, setFieldErrors] = useState<Record<string, Record<string, string>>>({});
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftStatusMsg, setDraftStatusMsg] = useState<string | null>(null);
+  const [resumableDraft, setResumableDraft] = useState<{
+    current_step: number;
+    payload: any;
+  } | null>(null);
+
+  const [pendingReg, setPendingReg] = useState<Registration | null>(null);
+  const [activePayment, setActivePayment] = useState<PaymentRecord | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+  const [expandedChallenge, setExpandedChallenge] = useState<string | null>(null);
+
+  // Sync URL pre-selections
+  useEffect(() => {
+    trackAnalyticsEvent("registration_visit", { page_path: "/register" });
+    fetchCurrentEvent().then((d) => {
+      setEvent(d.event);
+      setChallenges(d.challenges);
+    });
+
+    const t = searchParams.get("type");
+    if (t === "solo" || t === "team_2" || t === "team_4") {
+      setRegType(t);
+    }
+    const ch = searchParams.get("challenge");
+    if (ch) {
+      setChallengeSlug(ch);
+    }
+  }, [searchParams]);
+
+  // Adjust team member slots when registration type changes
+  useEffect(() => {
+    const extraCount = regType === "solo" ? 0 : regType === "team_2" ? 1 : 3;
+    setMembers((prev) => {
+      const next = [...prev];
+      while (next.length < extraCount) next.push(emptyParticipant(false));
+      return next.slice(0, extraCount);
+    });
+  }, [regType]);
+
+  // Sync authenticated email into leader form & load server-side draft / existing registration
+  useEffect(() => {
+    if (!user) return;
+    setLeader((prev) => ({
+      ...prev,
+      email: user.email,
+      full_name: prev.full_name || user.full_name || "",
+      phone: prev.phone || user.phone || "",
+    }));
+
+    // Check existing confirmed or pending registration first
+    apiFetch<{ registrations: Registration[] }>("/registrations/me")
+      .then((res) => {
+        const list = res.registrations || [];
+        const confirmed = list.find((r) => r.registration_status === "CONFIRMED");
+        if (confirmed) {
+          setPendingReg(confirmed);
+          setActivePayment(confirmed.payments?.[0] || null);
+          setStep(8);
+          return;
+        }
+        const pending = list.find(
+          (r) => r.registration_status === "PENDING_PAYMENT" || r.registration_status === "PAYMENT_PROCESSING"
+        );
+        if (pending) {
+          setPendingReg(pending);
+          setActivePayment(pending.payments?.[0] || null);
+          setStep(7);
+          return;
+        }
+      })
+      .catch(() => {});
+
+    // Check active draft for recovery
+    apiFetch<{ draft: { current_step: number; payload: any } | null }>("/registrations/draft")
+      .then((res) => {
+        if (res.draft && res.draft.payload && Object.keys(res.draft.payload).length > 0) {
+          setResumableDraft(res.draft);
+        }
+      })
+      .catch(() => {});
+  }, [user]);
+
+  const totalFee = useMemo(() => {
+    if (regType === "solo") return event.solo_fee_inr;
+    if (regType === "team_2") return event.team2_fee_inr;
+    return event.team4_fee_inr;
+  }, [regType, event]);
+
+  const selectedChallenge = useMemo(
+    () => challenges.find((c) => c.slug === challengeSlug) || challenges[0],
+    [challenges, challengeSlug]
+  );
+
+  const persistDraft = async (nextStep: number) => {
+    if (!user) return;
+    setSavingDraft(true);
+    try {
+      await apiFetch("/registrations/draft", {
+        method: "PUT",
+        body: JSON.stringify({
+          current_step: nextStep,
+          registration_type: regType,
+          challenge_slug: challengeSlug,
+          payload: {
+            regType,
+            challengeSlug,
+            leader,
+            members,
+            teamInfo,
+          },
+        }),
+      });
+      setDraftStatusMsg("Draft saved");
+    } catch {
+      // Non-blocking autosave
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const applySavedDraft = () => {
+    if (!resumableDraft?.payload) return;
+    const p = resumableDraft.payload;
+    if (p.regType) setRegType(p.regType);
+    if (p.challengeSlug) setChallengeSlug(p.challengeSlug);
+    if (p.leader) setLeader(p.leader);
+    if (Array.isArray(p.members)) setMembers(p.members);
+    if (p.teamInfo) setTeamInfo(p.teamInfo);
+    setStep(Math.min(Math.max(resumableDraft.current_step || 1, 1), 6));
+    setResumableDraft(null);
+    setDraftStatusMsg("Saved draft restored");
+  };
+
+  const goNext = async () => {
+    setGlobalError(null);
+
+    if (step === 1) {
+      trackAnalyticsEvent("registration_started", { registration_type: regType });
+      setStep(2);
+      void persistDraft(2);
+      return;
+    }
+
+    if (step === 2) {
+      if (!challengeSlug) {
+        setGlobalError("Please select one challenge track.");
+        return;
+      }
+      setStep(3);
+      void persistDraft(3);
+      return;
+    }
+
+    if (step === 3) {
+      if (!user) {
+        setGlobalError("Please verify your email via OTP before continuing.");
+        return;
+      }
+      const errs = validateParticipant(leader);
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors({ leader: errs });
+        setGlobalError("Please complete all required Team Leader fields.");
+        return;
+      }
+      setFieldErrors({});
+      const next = regType === "solo" ? 5 : 4;
+      setStep(next);
+      void persistDraft(next);
+      return;
+    }
+
+    if (step === 4) {
+      const nextErrs: Record<string, Record<string, string>> = {};
+      const seenEmails = new Set<string>([leader.email.trim().toLowerCase()]);
+      let hasErr = false;
+
+      members.forEach((m, idx) => {
+        const e = validateParticipant(m);
+        const norm = m.email.trim().toLowerCase();
+        if (norm && seenEmails.has(norm)) {
+          e.email = "Email must be unique across all team members.";
+        }
+        if (norm) seenEmails.add(norm);
+        if (Object.keys(e).length > 0) {
+          hasErr = true;
+          nextErrs[`member_${idx}`] = e;
+        }
+      });
+
+      if (hasErr) {
+        setFieldErrors(nextErrs);
+        setGlobalError("Please fix errors in your team member forms.");
+        return;
+      }
+      setFieldErrors({});
+      setStep(5);
+      void persistDraft(5);
+      return;
+    }
+
+    if (step === 5) {
+      const errs: Record<string, string> = {};
+      if (regType !== "solo" && !teamInfo.team_name.trim()) {
+        errs.team_name = "Team name is required for team registrations.";
+      }
+      if (teamInfo.primary_languages.length === 0) {
+        errs.primary_languages = "Enter at least one programming language.";
+      }
+      if (teamInfo.technical_skills.length === 0) {
+        errs.technical_skills = "Enter at least one technical skill.";
+      }
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors({ team: errs });
+        setGlobalError("Please complete the required team details.");
+        return;
+      }
+      setFieldErrors({});
+      setStep(6);
+      void persistDraft(6);
+      return;
+    }
+  };
+
+  const goBack = () => {
+    setGlobalError(null);
+    if (step === 5 && regType === "solo") {
+      setStep(3);
+      return;
+    }
+    if (step > 1 && step <= 6) {
+      setStep(step - 1);
+    }
+  };
+
+  const handleSubmitForPayment = async () => {
+    setGlobalError(null);
+    if (!consent.accurate || !consent.rules || !consent.terms || !consent.privacy) {
+      setGlobalError("Please review and accept all four mandatory consent checkboxes.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const participants = [leader, ...members].map((p, idx) => ({
+        ...p,
+        is_team_leader: idx === 0,
+      }));
+      const regRes = await apiFetch<{ registration: Registration }>("/registrations", {
+        method: "POST",
+        body: JSON.stringify({
+          registration_type: regType,
+          challenge_slug: challengeSlug,
+          team_info: teamInfo,
+          participants,
+          consent_accurate: consent.accurate,
+          consent_rules: consent.rules,
+          consent_terms: consent.terms,
+          consent_privacy: consent.privacy,
+        }),
+      });
+      setPendingReg(regRes.registration);
+
+      const orderRes = await apiFetch<{ payment: PaymentRecord }>("/payments/create-order", {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": `order_${regRes.registration.id}_${Date.now()}`,
+        },
+        body: JSON.stringify({ registration_id: regRes.registration.id }),
+      });
+      setActivePayment(orderRes.payment);
+      setStep(7);
+    } catch (err) {
+      setGlobalError((err as Error).message || "Unable to submit registration.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSimulatePayment = async (outcome: "success" | "failed" | "cancelled" | "pending") => {
+    if (!activePayment) return;
+    setSubmitting(true);
+    setGlobalError(null);
+    try {
+      const res = await apiFetch<{ payment: PaymentRecord; registration: Registration }>(
+        "/payments/verify",
+        {
+          method: "POST",
+          headers: {
+            "Idempotency-Key": `verify_${activePayment.order_id}_${outcome}_${Date.now()}`,
+          },
+          body: JSON.stringify({
+            order_id: activePayment.order_id,
+            simulate_outcome: outcome,
+          }),
+        }
+      );
+      setActivePayment(res.payment);
+      setPendingReg(res.registration);
+
+      if (res.payment.payment_status === "SUCCESS" && res.registration.registration_status === "CONFIRMED") {
+        trackAnalyticsEvent("registration_completed", {
+          challenge_slug: res.registration.challenge_slug,
+          registration_type: res.registration.registration_type,
+        });
+        setStep(8);
+      }
+    } catch (err) {
+      setGlobalError((err as Error).message || "Payment verification error.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateRetryOrder = async () => {
+    if (!pendingReg) return;
+    setSubmitting(true);
+    setGlobalError(null);
+    try {
+      const orderRes = await apiFetch<{ payment: PaymentRecord }>("/payments/create-order", {
+        method: "POST",
+        headers: { "Idempotency-Key": `retry_${pendingReg.id}_${Date.now()}` },
+        body: JSON.stringify({ registration_id: pendingReg.id }),
+      });
+      setActivePayment(orderRes.payment);
+    } catch (err) {
+      setGlobalError((err as Error).message || "Unable to create retry order.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const copyRegistrationId = () => {
+    if (!pendingReg) return;
+    navigator.clipboard?.writeText(pendingReg.registration_code);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 2000);
+  };
+
+  const formatINR = (n: number) => new Intl.NumberFormat("en-IN").format(n);
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      {/* Progress Bar */}
+      <div className="mb-8">
+        <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
+          <span className="font-bold uppercase tracking-wider text-[#00D4FF]">
+            Step {step} of 8 — {STEP_LABELS[step - 1]}
+          </span>
+          <span className="flex items-center gap-2">
+            {savingDraft && <Loader2 className="h-3 w-3 animate-spin text-[#00D4FF]" />}
+            {draftStatusMsg && <span>{draftStatusMsg}</span>}
+          </span>
+        </div>
+        <div className="mt-3 grid grid-cols-8 gap-1.5">
+          {STEP_LABELS.map((lbl, idx) => {
+            const sNum = idx + 1;
+            const active = sNum <= step;
+            return (
+              <div
+                key={lbl}
+                title={lbl}
+                className={`h-2 rounded-full transition-all ${
+                  active ? "bg-gradient-to-r from-[#4263FF] to-[#00D4FF]" : "bg-white/10"
+                }`}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Draft Recovery Banner */}
+      {resumableDraft && step < 7 && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-5 py-3.5 text-sm">
+          <div>
+            <p className="font-bold text-white">Incomplete Registration Draft Found</p>
+            <p className="text-xs text-[#AAB4C8]">
+              Resume your saved progress from Step {resumableDraft.current_step}.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={applySavedDraft}
+              className="rounded-lg bg-[#00D4FF] px-4 py-1.5 text-xs font-bold text-[#080D1B]"
+            >
+              Resume Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => setResumableDraft(null)}
+              className="rounded-lg border border-white/20 px-3 py-1.5 text-xs text-[#AAB4C8]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {globalError && (
+        <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <span>{globalError}</span>
+        </div>
+      )}
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={step}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: 0.2 }}
+        >
+          {/* STEP 1 — REGISTRATION TYPE */}
+          {step === 1 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Select Registration Type</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  Consolidated fee paid once by the Team Leader. Open to students and working professionals across India.
+                </p>
+              </div>
+              <div className="grid gap-5 md:grid-cols-3">
+                {[
+                  {
+                    id: "solo" as RegistrationType,
+                    title: "Solo",
+                    size: "1 Participant",
+                    fee: event.solo_fee_inr,
+                    desc: "Participate individually as a builder, student, or independent developer.",
+                  },
+                  {
+                    id: "team_2" as RegistrationType,
+                    title: "Team of Two",
+                    size: "2 Participants",
+                    fee: event.team2_fee_inr,
+                    desc: "Pair up across colleges or organisations on a single shared challenge.",
+                  },
+                  {
+                    id: "team_4" as RegistrationType,
+                    title: "Team of Four",
+                    size: "4 Participants",
+                    fee: event.team4_fee_inr,
+                    desc: "Full 4-member squad with mixed students and professionals allowed.",
+                  },
+                ].map((opt) => {
+                  const selected = regType === opt.id;
+                  return (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      onClick={() => setRegType(opt.id)}
+                      className={`text-left rounded-2xl p-6 transition ${
+                        selected
+                          ? "border-2 border-[#00D4FF] bg-[#132044] shadow-xl shadow-[#00D4FF]/10"
+                          : "glass-panel hover:border-white/30"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-lg font-bold text-white">{opt.title}</span>
+                        <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-[#00D4FF]">
+                          {opt.size}
+                        </span>
+                      </div>
+                      <p className="mt-4 text-3xl font-extrabold text-white">₹{formatINR(opt.fee)}</p>
+                      <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{opt.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2 — SELECT CHALLENGE */}
+          {step === 2 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Select Your Challenge</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  The entire team participates in the same selected challenge track.
+                </p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {challenges.map((ch) => {
+                  const selected = challengeSlug === ch.slug;
+                  const expanded = expandedChallenge === ch.slug;
+                  return (
+                    <div
+                      key={ch.slug}
+                      onClick={() => setChallengeSlug(ch.slug)}
+                      className={`cursor-pointer rounded-2xl p-5 transition ${
+                        selected
+                          ? "border-2 border-[#00D4FF] bg-[#132044]"
+                          : "glass-panel hover:border-white/30"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                          style={{ backgroundColor: `${ch.accent_color}22`, color: ch.accent_color }}
+                        >
+                          {ch.code} • {ch.sector}
+                        </span>
+                        {selected && <CheckCircle2 className="h-5 w-5 text-[#00D4FF]" />}
+                      </div>
+                      <h3 className="mt-3 text-lg font-bold text-white">{ch.title}</h3>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#AAB4C8]">{ch.short_summary}</p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedChallenge(expanded ? null : ch.slug);
+                        }}
+                        className="mt-3 text-xs font-semibold text-[#00D4FF] hover:underline"
+                      >
+                        {expanded ? "Hide full problem statement" : "View full problem statement"}
+                      </button>
+                      {expanded && (
+                        <div className="mt-3 border-t border-white/10 pt-3 text-xs text-[#AAB4C8] space-y-2">
+                          <p><strong className="text-white">Problem:</strong> {ch.problem_statement}</p>
+                          <p><strong className="text-white">Impact:</strong> {ch.expected_social_impact}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3 — TEAM LEADER DETAILS */}
+          {step === 3 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Team Leader Details</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  Verify your email to enable secure draft saving and consolidated payment checkout.
+                </p>
+              </div>
+
+              {!user ? (
+                <OtpAuthInline
+                  initialEmail={leader.email}
+                  onVerified={async (verifiedEmail) => {
+                    setLeader((prev) => ({ ...prev, email: verifiedEmail }));
+                    await refetchUser();
+                  }}
+                />
+              ) : (
+                <div className="glass-panel rounded-2xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+                    <span>Verified Leader Email: <strong>{user.email}</strong></span>
+                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                  </div>
+                  <ParticipantFormFields
+                    value={leader}
+                    onChange={setLeader}
+                    errors={fieldErrors.leader || {}}
+                    lockEmail={true}
+                    labelPrefix="Leader "
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 4 — ADD TEAM MEMBERS */}
+          {step === 4 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Add Team Members</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  Mixed teams across colleges, startups, and working professionals are welcome. All member emails must be unique.
+                </p>
+              </div>
+
+              <div className="glass-panel rounded-xl p-4 text-xs text-[#AAB4C8] flex items-center justify-between">
+                <span>
+                  <Users className="inline h-4 w-4 text-[#00D4FF] mr-1.5" />
+                  Leader: <strong className="text-white">{leader.full_name || leader.email}</strong>
+                </span>
+                <span>Total Team Size: <strong className="text-white">{1 + members.length}</strong></span>
+              </div>
+
+              {members.map((m, idx) => (
+                <div key={idx} className="glass-panel rounded-2xl p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <h3 className="text-base font-bold text-white">Team Member #{idx + 2}</h3>
+                    <span className="text-xs text-[#00D4FF]">
+                      {CATEGORY_LABELS[m.participant_category]}
+                    </span>
+                  </div>
+                  <ParticipantFormFields
+                    value={m}
+                    onChange={(updated) => {
+                      const next = [...members];
+                      next[idx] = updated;
+                      setMembers(next);
+                    }}
+                    errors={fieldErrors[`member_${idx}`] || {}}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* STEP 5 — TEAM INFORMATION */}
+          {step === 5 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Team & Technical Profile</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  Tell us about your technical stack. AI is optional—any engineering stack is welcome.
+                </p>
+              </div>
+
+              <div className="glass-panel rounded-2xl p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-[#AAB4C8]">
+                    Team Name {regType === "solo" ? "(optional)" : "*"}
+                  </label>
+                  <input
+                    type="text"
+                    value={teamInfo.team_name}
+                    onChange={(e) => setTeamInfo({ ...teamInfo, team_name: e.target.value })}
+                    placeholder={regType === "solo" ? "Optional handle or team name" : "e.g. CivicStack"}
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                  />
+                  {fieldErrors.team?.team_name && (
+                    <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.team_name}</p>
+                  )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-medium text-[#AAB4C8]">
+                      Primary Programming Languages (comma-separated) *
+                    </label>
+                    <input
+                      type="text"
+                      value={teamInfo.primary_languages.join(", ")}
+                      onChange={(e) =>
+                        setTeamInfo({
+                          ...teamInfo,
+                          primary_languages: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                        })
+                      }
+                      placeholder="TypeScript, Go, Python"
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    />
+                    {fieldErrors.team?.primary_languages && (
+                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.primary_languages}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#AAB4C8]">
+                      Technical Skills (comma-separated) *
+                    </label>
+                    <input
+                      type="text"
+                      value={teamInfo.technical_skills.join(", ")}
+                      onChange={(e) =>
+                        setTeamInfo({
+                          ...teamInfo,
+                          technical_skills: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                        })
+                      }
+                      placeholder="REST APIs, Offline Storage, PostgreSQL"
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    />
+                    {fieldErrors.team?.technical_skills && (
+                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.technical_skills}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#AAB4C8]">
+                    Technology Stack (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={teamInfo.tech_stack.join(", ")}
+                    onChange={(e) =>
+                      setTeamInfo({
+                        ...teamInfo,
+                        tech_stack: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                      })
+                    }
+                    placeholder="Next.js, Go, PostgreSQL, Docker"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-medium text-[#AAB4C8]">GitHub URL (optional)</label>
+                    <input
+                      type="url"
+                      value={teamInfo.github_url || ""}
+                      onChange={(e) => setTeamInfo({ ...teamInfo, github_url: e.target.value })}
+                      placeholder="https://github.com/..."
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#AAB4C8]">LinkedIn URL (optional)</label>
+                    <input
+                      type="url"
+                      value={teamInfo.linkedin_url || ""}
+                      onChange={(e) => setTeamInfo({ ...teamInfo, linkedin_url: e.target.value })}
+                      placeholder="https://linkedin.com/in/..."
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#AAB4C8]">
+                    Short Description of Technical Interests (optional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={teamInfo.technical_interests || ""}
+                    onChange={(e) => setTeamInfo({ ...teamInfo, technical_interests: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6 — REVIEW AND CONFIRMATION */}
+          {step === 6 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Review & Confirm</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  Verify all details below before proceeding to checkout.
+                </p>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="glass-panel rounded-2xl p-5 space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase text-[#00D4FF]">Event & Track</span>
+                    <button onClick={() => setStep(2)} className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white">
+                      <Edit3 className="h-3 w-3" /> Edit
+                    </button>
+                  </div>
+                  <p className="font-bold text-white">{event.name}</p>
+                  <p className="text-[#AAB4C8]">
+                    Challenge: <strong className="text-white">{selectedChallenge?.sector} — {selectedChallenge?.title}</strong>
+                  </p>
+                  <p className="text-[#AAB4C8]">
+                    Registration Type: <strong className="text-white uppercase">{regType.replace("_", " ")}</strong>
+                  </p>
+                </div>
+
+                <div className="glass-panel rounded-2xl p-5 space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase text-[#00D4FF]">Team & Payable Fee</span>
+                    <button onClick={() => setStep(5)} className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white">
+                      <Edit3 className="h-3 w-3" /> Edit
+                    </button>
+                  </div>
+                  <p className="text-[#AAB4C8]">Team Name: <strong className="text-white">{teamInfo.team_name || leader.full_name}</strong></p>
+                  <p className="text-[#AAB4C8]">Team Leader: <strong className="text-white">{leader.full_name} ({leader.email})</strong></p>
+                  <p className="text-xl font-extrabold text-[#00D4FF] pt-1">Total Fee: ₹{formatINR(totalFee)}</p>
+                </div>
+              </div>
+
+              <div className="glass-panel rounded-2xl p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs font-bold uppercase text-[#00D4FF]">Participants ({1 + members.length})</span>
+                  <button
+                    onClick={() => setStep(regType === "solo" ? 3 : 4)}
+                    className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white"
+                  >
+                    <Edit3 className="h-3 w-3" /> Edit Members
+                  </button>
+                </div>
+                <div className="divide-y divide-white/10 text-sm">
+                  {[leader, ...members].map((p, i) => (
+                    <div key={i} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-white">{p.full_name}</span>
+                        {i === 0 && (
+                          <span className="ml-2 rounded bg-[#4263FF]/30 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
+                            LEADER
+                          </span>
+                        )}
+                        <p className="text-xs text-[#AAB4C8]">{p.email} • {p.phone}</p>
+                      </div>
+                      <div className="text-right text-xs text-[#AAB4C8]">
+                        <p>{CATEGORY_LABELS[p.participant_category]}</p>
+                        <p>{p.city}, {p.state}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Un-preselected Mandatory Consent Checkboxes */}
+              <div className="glass-panel rounded-2xl p-6 space-y-3 text-sm">
+                <p className="text-xs font-bold uppercase tracking-wider text-white">Mandatory Declarations</p>
+                {[
+                  { key: "accurate" as const, label: "I confirm that the information provided is accurate." },
+                  { key: "rules" as const, label: "I agree to the event participation rules." },
+                  { key: "terms" as const, label: "I agree to the Terms & Conditions." },
+                  { key: "privacy" as const, label: "I agree to the Privacy Policy." },
+                ].map((c) => (
+                  <label key={c.key} className="flex items-start gap-3 cursor-pointer text-[#AAB4C8] hover:text-white">
+                    <input
+                      type="checkbox"
+                      checked={consent[c.key]}
+                      onChange={(e) => setConsent({ ...consent, [c.key]: e.target.checked })}
+                      className="mt-1 h-4 w-4 rounded border-white/30 bg-[#080D1B] accent-[#00D4FF]"
+                    />
+                    <span>{c.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSubmitForPayment}
+                className="w-full rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] py-3.5 text-sm font-bold text-white shadow-xl shadow-[#4263FF]/30 disabled:opacity-50"
+              >
+                {submitting ? "Preparing Checkout..." : `Proceed to Checkout — ₹${formatINR(totalFee)}`}
+              </button>
+            </div>
+          )}
+
+          {/* STEP 7 — PAYMENT CHECKOUT */}
+          {step === 7 && pendingReg && (
+            <div className="space-y-6">
+              <div className="glass-panel rounded-2xl p-6 sm:p-8">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                      Secure Checkout
+                    </span>
+                    <h1 className="mt-1 text-2xl font-bold text-white">Complete Payment</h1>
+                    <p className="mt-1 text-xs text-[#AAB4C8]">
+                      Registration Ref: <strong className="text-white">{pendingReg.registration_code}</strong> •{" "}
+                      Order ID: <strong className="text-white">{activePayment?.order_id || "Pending"}</strong>
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs text-[#AAB4C8]">Total Payable</p>
+                    <p className="text-3xl font-extrabold text-[#00D4FF]">
+                      ₹{formatINR(pendingReg.total_amount)}
+                    </p>
+                  </div>
+                </div>
+
+                {activePayment && activePayment.payment_status !== "CREATED" && (
+                  <div className="mt-5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
+                    Current Payment Status: <strong>{activePayment.payment_status}</strong>
+                    {activePayment.failure_reason && <p className="mt-1 text-xs">{activePayment.failure_reason}</p>}
+                  </div>
+                )}
+
+                {IS_DEV_MODE ? (
+                  <div className="mt-6 rounded-2xl border border-[#4263FF]/40 bg-[#4263FF]/10 p-5">
+                    <div className="flex items-center gap-2 text-sm font-bold text-white">
+                      <CreditCard className="h-4 w-4 text-[#00D4FF]" />
+                      Dummy Payment Gateway (Development Mode Simulation)
+                    </div>
+                    <p className="mt-1 text-xs text-[#AAB4C8]">
+                      Uses the unified backend PaymentProvider verification pipeline. Simulation controls are disabled in production.
+                    </p>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleSimulatePayment("success")}
+                        className="rounded-xl bg-emerald-600 px-4 py-3 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        Simulate Successful Payment
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleSimulatePayment("failed")}
+                        className="rounded-xl bg-rose-600/80 px-4 py-3 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50"
+                      >
+                        Simulate Failed Payment
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleSimulatePayment("cancelled")}
+                        className="rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
+                      >
+                        Simulate Cancelled Payment
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleSimulatePayment("pending")}
+                        className="rounded-xl border border-amber-400/40 bg-amber-500/20 px-4 py-3 text-xs font-bold text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                      >
+                        Simulate Pending Payment
+                      </button>
+                    </div>
+
+                    {(activePayment?.payment_status === "FAILED" || activePayment?.payment_status === "CANCELLED") && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleCreateRetryOrder}
+                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#00D4FF] px-5 py-2.5 text-xs font-bold text-[#080D1B]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Initiate Safe Payment Retry
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-6 text-sm text-[#AAB4C8]">
+                    Proceed via the configured payment gateway session.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 8 — CONFIRMED */}
+          {step === 8 && pendingReg && (
+            <div className="glass-panel rounded-2xl p-6 sm:p-10 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4" /> Payment Verified & Confirmed
+                  </span>
+                  <h1 className="mt-3 text-3xl font-extrabold text-white">Registration Confirmed!</h1>
+                  <p className="mt-1 text-sm text-[#AAB4C8]">
+                    Your squad is officially registered for {event.name}.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#00D4FF]/40 bg-[#080D1B] p-4 text-right">
+                  <p className="text-[11px] uppercase tracking-wider text-[#AAB4C8]">Registration ID</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="font-mono text-lg font-extrabold text-[#00D4FF]">
+                      {pendingReg.registration_code}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={copyRegistrationId}
+                      className="rounded-lg border border-white/15 p-1.5 text-[#AAB4C8] hover:text-white"
+                      title="Copy Registration ID"
+                    >
+                      {copiedId ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3 text-sm">
+                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Selected Challenge</p>
+                  <p className="mt-1 font-bold text-white">{pendingReg.challenge_sector}: {pendingReg.challenge_title}</p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Team / Type</p>
+                  <p className="mt-1 font-bold text-white">{pendingReg.team_name || "Solo"} ({pendingReg.team_size} member{pendingReg.team_size > 1 ? "s" : ""})</p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Amount Paid</p>
+                  <p className="mt-1 font-bold text-emerald-300">
+                    ₹{formatINR(pendingReg.total_amount)} • {activePayment?.transaction_id || "Verified"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-4 pt-2">
+                <a
+                  href={`${getApiBaseUrl()}/registrations/${pendingReg.id}/pdf`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-sm font-bold text-white"
+                >
+                  <Download className="h-4 w-4" /> Download Confirmation PDF
+                </a>
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white hover:bg-white/5"
+                >
+                  Open Participant Dashboard <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            </div>
+          )}
+        </motion.div>
+      </AnimatePresence>
+
+      {/* Navigation Buttons for Steps 1..5 */}
+      {step >= 1 && step <= 5 && (
+        <div className="mt-8 flex items-center justify-between border-t border-white/10 pt-6">
+          <button
+            type="button"
+            onClick={goBack}
+            disabled={step === 1}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-[#AAB4C8] hover:text-white disabled:opacity-30"
+          >
+            <ArrowLeft className="h-4 w-4" /> Back
+          </button>
+          <button
+            type="button"
+            onClick={goNext}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-7 py-2.5 text-sm font-bold text-white shadow-lg shadow-[#4263FF]/25"
+          >
+            Continue <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

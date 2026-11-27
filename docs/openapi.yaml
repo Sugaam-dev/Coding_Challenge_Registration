@@ -1,0 +1,207 @@
+openapi: 3.0.3
+info:
+  title: PMRG Code for Society Challenge API
+  version: 1.0.0
+  description: Production REST API for event configuration, passwordless participant OTP auth, team registration, payments, PDF confirmations, analytics, and RBAC administration.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200': { description: Service and DB healthy }
+  /events/current:
+    get:
+      summary: Get active event configuration and challenges
+      responses:
+        '200': { description: Event config and 4 challenges }
+  /challenges:
+    get:
+      summary: List all active challenges
+      responses:
+        '200': { description: Challenge list }
+  /challenges/{slug}:
+    get:
+      summary: Get challenge detail by slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, enum: [medicine, water, reading, fraud] }
+      responses:
+        '200': { description: Challenge details }
+  /contact:
+    post:
+      summary: Submit contact inquiry
+      responses:
+        '201': { description: Inquiry recorded }
+  /analytics/track:
+    post:
+      summary: Track anonymous funnel telemetry
+      responses:
+        '202': { description: Event recorded }
+  /auth/csrf:
+    get:
+      summary: Issue signed CSRF cookie & token
+      responses:
+        '200': { description: CSRF token issued }
+  /auth/register:
+    post:
+      summary: Start participant registration via OTP
+      responses:
+        '200': { description: OTP prepared }
+  /auth/send-otp:
+    post:
+      summary: Send single-use email OTP
+      responses:
+        '200': { description: OTP prepared }
+  /auth/verify-otp:
+    post:
+      summary: Verify email OTP and issue HttpOnly JWT + Refresh cookies
+      responses:
+        '200': { description: Authenticated user and session ID }
+  /auth/login:
+    post:
+      summary: Participant OTP login
+      responses:
+        '200': { description: Authenticated or OTP required }
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token and detect token reuse
+      responses:
+        '200': { description: New access & refresh cookies issued }
+  /auth/logout:
+    post:
+      summary: Revoke current participant session
+      responses:
+        '200': { description: Logged out }
+  /auth/logout-all:
+    post:
+      summary: Revoke all participant sessions
+      responses:
+        '200': { description: All sessions revoked }
+  /auth/me:
+    get:
+      summary: Get authenticated participant profile
+      responses:
+        '200': { description: User profile }
+  /auth/sessions:
+    get:
+      summary: List active participant sessions
+      responses:
+        '200': { description: Active sessions }
+  /auth/sessions/{session_id}:
+    delete:
+      summary: Revoke a specific session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Session revoked }
+  /registrations/draft:
+    get:
+      summary: Retrieve active draft for authenticated user
+      responses:
+        '200': { description: Active draft or null }
+    put:
+      summary: Save or update registration draft
+      responses:
+        '200': { description: Saved draft }
+  /registrations:
+    post:
+      summary: Validate and submit registration for payment
+      responses:
+        '201': { description: Pending payment registration created }
+  /registrations/me:
+    get:
+      summary: List registrations for authenticated participant
+      responses:
+        '200': { description: User registrations }
+  /registrations/{id}:
+    get:
+      summary: Get registration detail (leader or member only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Registration detail }
+  /registrations/{id}/pdf:
+    get:
+      summary: Download official confirmation PDF (confirmed only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: PDF binary }
+  /payments/create-order:
+    post:
+      summary: Create payment order (backend determines fee)
+      responses:
+        '201': { description: Order created }
+  /payments/verify:
+    post:
+      summary: Verify payment and atomically confirm registration
+      responses:
+        '200': { description: Payment and registration status }
+  /payments/webhook:
+    post:
+      summary: Idempotent payment provider webhook handler
+      responses:
+        '200': { description: Webhook processed }
+  /payments/status/{order_id}:
+    get:
+      summary: Fetch payment status by order ID
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Payment record }
+  /admin/auth/login:
+    post:
+      summary: Admin login (Argon2id)
+      responses:
+        '200': { description: Admin cookies issued }
+  /admin/overview:
+    get:
+      summary: Admin analytics & registration KPIs
+      responses:
+        '200': { description: Overview stats }
+  /admin/registrations:
+    get:
+      summary: Search & filter registrations
+      responses:
+        '200': { description: Paginated registration summaries }
+  /admin/registrations/export:
+    get:
+      summary: Export filtered registrations as CSV
+      responses:
+        '200': { description: CSV file }
+  /admin/payments:
+    get:
+      summary: List payments (Super Admin & Finance Manager only)
+      responses:
+        '200': { description: Payment records }
+  /admin/payments/{order_id}/reconcile:
+    post:
+      summary: Audit-logged payment reconciliation (Super Admin & Finance Manager)
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Reconciled payment }
+  /admin/event-config:
+    put:
+      summary: Update configurable event settings (Super Admin & Event Manager)
+      responses:
+        '200': { description: Updated event config }
