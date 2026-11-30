@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api";
-import { Challenge, EventConfig } from "@/types";
+import { Challenge, EventConfig, RegistrationTier, TimelineStage } from "@/types";
 
 export const FALLBACK_EVENT: EventConfig = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -281,6 +281,70 @@ export async function fetchChallengeBySlug(slug: string): Promise<Challenge | nu
   } catch {
     return FALLBACK_CHALLENGES.find((c) => c.slug === slug) || null;
   }
+}
+
+export function getActiveRegistrationTiers(ev: EventConfig): RegistrationTier[] {
+  if (ev.registration_tiers && ev.registration_tiers.length > 0) {
+    const active = ev.registration_tiers
+      .filter((t) => t.is_active)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    if (active.length > 0) return active;
+  }
+  return [
+    {
+      code: "solo",
+      label: "Solo Participant",
+      team_size: 1,
+      fee_inr: ev.solo_fee_inr,
+      description: "Participate individually as a builder, student, or independent developer.",
+      is_active: true,
+      sort_order: 1,
+    },
+    {
+      code: "team_2",
+      label: "Team of Two",
+      team_size: 2,
+      fee_inr: ev.team2_fee_inr,
+      description: "Pair up across colleges or organisations on a single shared challenge.",
+      is_active: true,
+      sort_order: 2,
+    },
+    {
+      code: "team_4",
+      label: "Team of Four",
+      team_size: 4,
+      fee_inr: ev.team4_fee_inr,
+      description: "Full 4-member squad with mixed students and professionals allowed.",
+      is_active: true,
+      sort_order: 3,
+    },
+  ];
+}
+
+export function getEventTimeline(ev: EventConfig): TimelineStage[] {
+  if (ev.timeline && ev.timeline.length > 0) {
+    return ev.timeline;
+  }
+  return [
+    {
+      stage: "ROUND 1 — PROBLEM PITCH",
+      title: "Problem Pitch Proposal",
+      window: "Days 1–7 | Virtual",
+      description: "Submit a concise 1-page architecture and societal impact pitch for your selected challenge.",
+    },
+    {
+      stage: "ROUND 2 — BUILD AND TEST",
+      title: "Working Prototype & Demo Video",
+      window: "Days 8–24 | Virtual",
+      description: "Shortlisted teams build a working prototype with setup notes, test results, and a 3-minute demo video.",
+    },
+    {
+      stage: "ROUND 3 — FINALE AND AWARDS",
+      title: "Grand Finale & Live Demo",
+      window: "Day 30 | In Person",
+      description: "Finalists present a 5-minute live technical demonstration and edge-case verification before the jury.",
+    },
+  ];
 }
 
 export function trackAnalyticsEvent(

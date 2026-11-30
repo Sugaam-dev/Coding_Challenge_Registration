@@ -1,21 +1,24 @@
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { Terminal } from "lucide-react";
 
 export function Footer() {
   return (
     <footer className="border-t border-white/10 bg-[#060A15] py-14">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1680px]">
         <div className="grid gap-10 md:grid-cols-4">
           <div className="md:col-span-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#4263FF] to-[#00D4FF]">
-                <Terminal className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-white">PMRG Code for Society Challenge</p>
-                <p className="text-xs text-[#00D4FF]">Organised by PMRG Solutions</p>
-              </div>
+            <div className="flex flex-col items-start">
+              <Image
+                src="/images/pmrglogo1.png"
+                alt="PMRG Solutions Logo"
+                width={220}
+                height={68}
+                className="h-14 w-auto object-contain drop-shadow-[0_0_12px_rgba(0,112,255,0.25)] transition-transform duration-300 hover:scale-105 sm:h-16"
+              />
+              <p className="mt-2 bg-gradient-to-r from-[#4DA3FF] via-[#0070FF] to-[#60A5FA] bg-clip-text text-xs font-semibold tracking-[0.18em] text-transparent uppercase">
+                Code for Society Challenge
+              </p>
             </div>
             <p className="mt-4 max-w-md text-sm leading-relaxed text-[#AAB4C8]">
               30 Days. Real Problems. Meaningful Innovation. An All-India innovation initiative uniting students,
@@ -40,7 +43,6 @@ export function Footer() {
               <li><Link href="/register" className="hover:text-white">Register Now</Link></li>
               <li><Link href="/dashboard" className="hover:text-white">Participant Dashboard</Link></li>
               <li><Link href="/contact" className="hover:text-white">Contact Organisers</Link></li>
-              <li><Link href="/admin/login" className="hover:text-white">Organiser Admin Portal</Link></li>
             </ul>
           </div>
         </div>

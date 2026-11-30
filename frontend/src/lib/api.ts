@@ -1,7 +1,10 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
-if (!API_BASE) {
-  throw new Error("NEXT_PUBLIC_API_BASE_URL is not configured in .env.local");
-}
+const API_BASE: string = (() => {
+  const v = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (!v) {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL is not configured in .env.local");
+  }
+  return v;
+})();
 
 export class ApiError extends Error {
   status: number;

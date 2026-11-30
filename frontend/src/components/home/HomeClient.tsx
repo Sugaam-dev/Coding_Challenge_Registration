@@ -24,6 +24,8 @@ import {
   FALLBACK_CHALLENGES,
   FALLBACK_EVENT,
   fetchCurrentEvent,
+  getActiveRegistrationTiers,
+  getEventTimeline,
   trackAnalyticsEvent,
 } from "@/services/eventService";
 import { Challenge, EventConfig } from "@/types";
@@ -102,19 +104,19 @@ export function HomeClient() {
         <div className="pointer-events-none absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-[#4263FF]/20 blur-[140px]" />
         <div className="pointer-events-none absolute -bottom-24 right-1/4 h-96 w-96 rounded-full bg-[#8B5CF6]/20 blur-[140px]" />
 
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-24">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 pt-28 pb-12 sm:gap-10 sm:px-6 sm:pt-32 sm:pb-16 lg:grid-cols-12 lg:px-8 lg:pt-36 lg:pb-20 2xl:max-w-[1440px] 2xl:pt-40 2xl:pb-24 min-[2200px]:max-w-[1680px]">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
-            className="lg:col-span-6"
+            className="min-w-0 lg:col-span-6"
           >
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-[#00D4FF]">
-              <Sparkles className="h-3.5 w-3.5" />
-              {event.organiser} • All-India Innovation Challenge
+            <div className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-full border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-[#00D4FF] sm:px-3.5 sm:text-xs">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{event.organiser} • All-India Innovation Challenge</span>
             </div>
 
-            <h1 className="mt-6 font-[family-name:var(--font-manrope)] text-4xl font-extrabold tracking-tight text-white sm:text-6xl lg:text-7xl">
+            <h1 className="mt-5 font-[family-name:var(--font-manrope)] text-3xl font-extrabold tracking-tight text-white sm:mt-6 sm:text-5xl lg:text-6xl xl:text-7xl">
               CODE FOR <span className="text-gradient">SOCIETY.</span>
             </h1>
 
@@ -148,7 +150,7 @@ export function HomeClient() {
               {[
                 { label: "Scope", value: "All-India" },
                 { label: "Build Journey", value: "30 Days" },
-                { label: "Problem Tracks", value: "4 Challenges" },
+                { label: "Problem Tracks", value: `${challenges.length} Challenges` },
                 {
                   label: event.prize_pool_confirmed ? "Prize Pool" : "Proposed Pool",
                   value: `₹${formatINR(event.prize_pool_total_inr)}`,
@@ -166,7 +168,7 @@ export function HomeClient() {
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.6 }}
-            className="lg:col-span-6"
+            className="min-w-0 lg:col-span-6"
           >
             <IndiaGlobe />
           </motion.div>
@@ -308,54 +310,17 @@ export function HomeClient() {
         </div>
 
         <div className="mt-12 grid gap-6 md:grid-cols-3">
-          {[
-            {
-              round: "ROUND 1 — PROBLEM PITCH",
-              timing: "Days 1–7 | Virtual",
-              items: [
-                "One-page proposal",
-                "Problem understanding & intended users",
-                "Proposed solution & prototype approach",
-                "Clear live demo plan",
-              ],
-            },
-            {
-              round: "ROUND 2 — BUILD AND TEST",
-              timing: "Days 8–24 | Virtual",
-              items: [
-                "Working prototype",
-                "Reproducible setup notes",
-                "Verification & test results",
-                "Three-minute demo video",
-              ],
-            },
-            {
-              round: "ROUND 3 — FINALE AND AWARDS",
-              timing: "Day 30 | In Person",
-              items: [
-                "Five-minute live demonstration",
-                "Judges' technical Q&A",
-                "Final jury evaluation",
-                "Prize distribution",
-              ],
-            },
-          ].map((r, idx) => (
-            <div key={r.round} className="glass-panel rounded-2xl p-6">
+          {getEventTimeline(event).map((r, idx) => (
+            <div key={`${r.stage}-${idx}`} className="glass-panel rounded-2xl p-6">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#00D4FF]">{r.round}</span>
+                <span className="text-xs font-bold text-[#00D4FF]">{r.stage}</span>
                 <span className="rounded-md bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#AAB4C8]">
                   0{idx + 1}
                 </span>
               </div>
-              <p className="mt-2 text-lg font-bold text-white">{r.timing}</p>
-              <ul className="mt-4 space-y-2 text-sm text-[#AAB4C8]">
-                {r.items.map((it) => (
-                  <li key={it} className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#4263FF]" />
-                    <span>{it}</span>
-                  </li>
-                ))}
-              </ul>
+              <p className="mt-2 text-lg font-bold text-white">{r.title}</p>
+              <p className="mt-1 text-xs font-medium text-[#00D4FF]/90">{r.window}</p>
+              <p className="mt-3 text-sm leading-relaxed text-[#AAB4C8]">{r.description}</p>
             </div>
           ))}
         </div>
@@ -460,68 +425,49 @@ export function HomeClient() {
           </div>
 
           <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {[
-              {
-                type: "solo",
-                name: "Solo",
-                size: "1 Participant",
-                fee: event.solo_fee_inr,
-                featured: false,
-                perks: ["Individual innovator entry", "Full 30-day challenge access", "Official confirmation PDF"],
-              },
-              {
-                type: "team_2",
-                name: "Team of Two",
-                size: "2 Participants",
-                fee: event.team2_fee_inr,
-                featured: true,
-                perks: ["Mixed colleges & orgs allowed", "Single consolidated team fee", "Shared challenge dashboard"],
-              },
-              {
-                type: "team_4",
-                name: "Team of Four",
-                size: "4 Participants",
-                fee: event.team4_fee_inr,
-                featured: false,
-                perks: ["Full 4-builder squad", "Single consolidated team fee", "Individual member confirmations"],
-              },
-            ].map((tier) => (
+            {getActiveRegistrationTiers(event).map((tier, idx) => {
+              const featured = idx === 1;
+              return (
               <div
-                key={tier.type}
+                key={tier.code}
                 className={`rounded-2xl p-7 ${
-                  tier.featured
+                  featured
                     ? "border-2 border-[#00D4FF] bg-gradient-to-b from-[#132044] to-[#0B1226] shadow-2xl shadow-[#00D4FF]/10"
                     : "glass-panel"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-bold text-white">{tier.name}</h3>
+                  <h3 className="text-xl font-bold text-white">{tier.label}</h3>
                   <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#00D4FF]">
-                    {tier.size}
+                    {tier.team_size} {tier.team_size === 1 ? "Participant" : "Participants"}
                   </span>
                 </div>
-                <p className="mt-5 text-4xl font-extrabold text-white">₹{formatINR(tier.fee)}</p>
+                <p className="mt-5 text-4xl font-extrabold text-white">₹{formatINR(tier.fee_inr)}</p>
                 <p className="mt-1 text-xs text-[#AAB4C8]">Total payable amount (one-time)</p>
-                <ul className="mt-6 space-y-2.5 text-sm text-[#AAB4C8]">
-                  {tier.perks.map((p) => (
-                    <li key={p} className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-[#00D4FF]" />
-                      <span>{p}</span>
-                    </li>
-                  ))}
+                <p className="mt-4 text-sm leading-relaxed text-[#AAB4C8]">{tier.description}</p>
+                <ul className="mt-4 space-y-2 text-sm text-[#AAB4C8]">
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-[#00D4FF]" />
+                    <span>Full 30-day challenge access</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-[#00D4FF]" />
+                    <span>Official confirmation PDF</span>
+                  </li>
                 </ul>
                 <Link
-                  href={`/register?type=${tier.type}`}
+                  href={`/register?type=${tier.code}`}
                   className={`mt-7 block w-full rounded-xl py-3 text-center text-sm font-bold transition ${
-                    tier.featured
+                    featured
                       ? "bg-gradient-to-r from-[#4263FF] to-[#00D4FF] text-white"
                       : "border border-white/20 bg-white/5 text-white hover:bg-white/10"
                   }`}
                 >
-                  Choose {tier.name}
+                  Choose {tier.label}
                 </Link>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
+import { FALLBACK_EVENT, fetchCurrentEvent, getEventTimeline } from "@/services/eventService";
 import { EventConfig } from "@/types";
 import { Calendar, Check, MapPin } from "lucide-react";
 
@@ -15,43 +15,12 @@ export default function HowItWorksPage() {
     fetchCurrentEvent().then((d) => setEvent(d.event));
   }, []);
 
-  const rounds = [
-    {
-      code: "ROUND 1 — PROBLEM PITCH",
-      window: "Days 1–7 | Virtual",
-      desc: "Demonstrate deep problem understanding and a clear architectural & demo strategy before coding.",
-      deliverables: [
-        "One-page proposal",
-        "Problem understanding",
-        "Intended users",
-        "Proposed solution",
-        "Prototype approach",
-        "Demo plan",
-      ],
-    },
-    {
-      code: "ROUND 2 — BUILD AND TEST",
-      window: "Days 8–24 | Virtual",
-      desc: "Shortlisted teams build the working system, run reproducible tests against edge cases, and submit a concise demo.",
-      deliverables: [
-        "Working prototype",
-        "Setup notes",
-        "Test results",
-        "Three-minute demo video",
-      ],
-    },
-    {
-      code: "ROUND 3 — FINALE AND AWARDS",
-      window: "Day 30 | In Person",
-      desc: "Finalists present their working software live before the judging panel for final evaluation.",
-      deliverables: [
-        "Five-minute live demonstration",
-        "Judges' questions",
-        "Final evaluation",
-        "Prize distribution",
-      ],
-    },
-  ];
+  const rounds = getEventTimeline(event).map((t) => ({
+    code: t.stage,
+    window: `${t.title} • ${t.window}`,
+    desc: t.description,
+    deliverables: [] as string[],
+  }));
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">

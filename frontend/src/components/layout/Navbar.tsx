@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, Terminal, ShieldCheck } from "lucide-react";
+import { motion } from "framer-motion";
+import { Menu, X, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 
 const NAV_LINKS = [
@@ -17,27 +19,65 @@ const NAV_LINKS = [
 
 export function Navbar({ announcement }: { announcement?: string | null }) {
   const pathname = usePathname();
+  const isHome = pathname === "/";
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const { user } = useAuth();
 
+  useEffect(() => {
+    // Hysteresis (enter > 48px, exit < 16px) prevents threshold jitter when scrolling.
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled((prev) => {
+        if (!prev && y > 48) return true;
+        if (prev && y < 16) return false;
+        return prev;
+      });
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <header className="sticky top-0 z-50 border-b border-white/10 bg-[#080D1B]/80 backdrop-blur-xl">
+    <header
+      className={`${isHome ? "fixed inset-x-0 top-0" : "sticky top-0"} z-50 border-b transition-[background-color,border-color,box-shadow,backdrop-filter] duration-300 ease-out ${
+        scrolled
+          ? "border-white/10 bg-[#080D1B]/88 shadow-lg shadow-black/30 backdrop-blur-xl"
+          : isHome
+          ? "border-transparent bg-transparent"
+          : "border-white/10 bg-[#080D1B]/80 backdrop-blur-xl"
+      }`}
+    >
       {announcement && (
         <div className="bg-gradient-to-r from-[#4263FF]/30 via-[#00D4FF]/20 to-[#8B5CF6]/30 border-b border-white/10 px-4 py-1.5 text-center text-xs font-medium text-cyan-200">
           {announcement}
         </div>
       )}
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#4263FF] to-[#00D4FF] shadow-lg shadow-blue-500/25">
-            <Terminal className="h-5 w-5 text-white" />
-          </div>
-          <div className="leading-tight">
-            <span className="block text-sm font-bold tracking-wider text-white">PMRG</span>
-            <span className="block text-[10px] font-medium tracking-widest text-[#00D4FF] uppercase">
-              Code for Society
-            </span>
-          </div>
+      <div
+        className={`mx-auto flex max-w-7xl items-center justify-between px-4 transition-[padding] duration-300 ease-out sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1680px] ${
+          scrolled ? "py-1.5 sm:py-2" : "py-3 sm:py-4"
+        }`}
+      >
+        <Link href="/" className="group flex items-center leading-none">
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            whileHover={{ scale: 1.04 }}
+            transition={{ type: "spring", stiffness: 280, damping: 22 }}
+            className="relative flex origin-left items-center"
+          >
+            <Image
+              src="/images/pmrglogo1.png"
+              alt="PMRG Solutions Logo"
+              width={260}
+              height={80}
+              className={`w-auto object-contain drop-shadow-[0_0_12px_rgba(0,112,255,0.28)] transition-[height] duration-300 ease-out ${
+                scrolled ? "h-10 sm:h-11" : "h-16 sm:h-[72px]"
+              }`}
+              priority
+            />
+          </motion.div>
         </Link>
 
         <nav className="hidden items-center gap-6 md:flex">

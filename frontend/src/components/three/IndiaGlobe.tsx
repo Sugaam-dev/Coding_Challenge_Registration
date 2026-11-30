@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
 interface HubNode {
@@ -61,7 +61,7 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
   const particlePositions = useMemo(() => {
     const arr = new Float32Array(180 * 3);
     for (let i = 0; i < 180; i++) {
-      const r = 2.6 + (i % 7) * 0.22;
+      const r = 2.45 + (i % 6) * 0.1;
       const theta = (i * 137.5 * Math.PI) / 180;
       const phi = Math.acos(1 - (2 * (i + 0.5)) / 180);
       arr[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -151,13 +151,25 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
+function ResponsiveCamera() {
+  const { camera, size } = useThree();
+  useEffect(() => {
+    const aspect = size.width / Math.max(size.height, 1);
+    // Keep the 2.55-radius orbital ring + particles 100% inside the frustum on any aspect ratio.
+    const zDist = Math.max(7.8, 7.8 / Math.min(aspect, 1));
+    camera.position.set(0, 0, zDist);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
+  return null;
+}
+
 function WebGLFallback() {
   return (
-    <div className="relative flex h-full w-full items-center justify-center">
-      <div className="relative h-72 w-72 rounded-full border border-[#00D4FF]/30 bg-gradient-to-br from-[#4263FF]/20 via-[#0E162B] to-[#8B5CF6]/20 shadow-[0_0_90px_rgba(0,212,255,0.22)]">
+    <div className="relative flex h-full min-h-[280px] w-full items-center justify-center py-4">
+      <div className="relative h-60 w-60 rounded-full border border-[#00D4FF]/30 bg-gradient-to-br from-[#4263FF]/20 via-[#0E162B] to-[#8B5CF6]/20 shadow-[0_0_90px_rgba(0,212,255,0.22)] sm:h-72 sm:w-72 2xl:h-80 2xl:w-80">
         <div className="absolute inset-4 rounded-full border border-dashed border-[#4263FF]/40" />
         <div className="absolute inset-10 rounded-full border border-[#00D4FF]/30" />
-        <div className="flex h-full flex-col items-center justify-center text-center px-6">
+        <div className="flex h-full flex-col items-center justify-center px-6 text-center">
           <span className="text-xs font-semibold uppercase tracking-[0.25em] text-[#00D4FF]">
             All-India Network
           </span>
@@ -194,12 +206,15 @@ export function IndiaGlobe() {
   }
 
   return (
-    <div className="relative h-[340px] w-full sm:h-[440px] lg:h-[520px]">
-      <div className="pointer-events-none absolute inset-0 rounded-full bg-radial from-[#4263FF]/20 via-transparent to-transparent blur-3xl" />
-      <Canvas camera={{ position: [0, 0.3, 6.1], fov: 42 }} dpr={[1, 1.75]}>
-        <GlobeScene reducedMotion={reducedMotion} />
-      </Canvas>
-      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-white/10 bg-[#080D1B]/80 px-3.5 py-1 text-[11px] font-medium tracking-wider text-[#AAB4C8] backdrop-blur">
+    <div className="relative mx-auto flex w-full max-w-[540px] flex-col items-center 2xl:max-w-[620px] min-[2200px]:max-w-[700px]">
+      <div className="relative h-[300px] w-full sm:h-[400px] lg:h-[460px] 2xl:h-[520px] min-[2200px]:h-[600px]">
+        <div className="pointer-events-none absolute inset-6 rounded-full bg-radial from-[#4263FF]/20 via-transparent to-transparent blur-3xl" />
+        <Canvas camera={{ position: [0, 0, 7.8], fov: 42 }} dpr={[1, 1.75]}>
+          <ResponsiveCamera />
+          <GlobeScene reducedMotion={reducedMotion} />
+        </Canvas>
+      </div>
+      <div className="pointer-events-none mt-1 rounded-full border border-white/10 bg-[#080D1B]/80 px-3.5 py-1 text-center text-[10px] font-medium tracking-wider text-[#AAB4C8] backdrop-blur sm:text-[11px]">
         LIVE INDIA INNOVATION MESH • INTERACTIVE 3D
       </div>
     </div>

@@ -25,6 +25,7 @@ import {
   FALLBACK_CHALLENGES,
   FALLBACK_EVENT,
   fetchCurrentEvent,
+  getActiveRegistrationTiers,
   trackAnalyticsEvent,
 } from "@/services/eventService";
 import {
@@ -115,15 +116,22 @@ export function RegistrationWizard() {
     }
   }, [searchParams]);
 
-  // Adjust team member slots when registration type changes
+  const activeTiers = useMemo(() => getActiveRegistrationTiers(event), [event]);
+  const selectedTier = useMemo(
+    () => activeTiers.find((t) => t.code === regType) || activeTiers[0],
+    [activeTiers, regType]
+  );
+  const isSoloTier = (selectedTier?.team_size ?? 1) === 1;
+
+  // Adjust team member slots when selected tier changes
   useEffect(() => {
-    const extraCount = regType === "solo" ? 0 : regType === "team_2" ? 1 : 3;
+    const extraCount = Math.max(0, (selectedTier?.team_size ?? 1) - 1);
     setMembers((prev) => {
       const next = [...prev];
       while (next.length < extraCount) next.push(emptyParticipant(false));
       return next.slice(0, extraCount);
     });
-  }, [regType]);
+  }, [selectedTier]);
 
   // Sync authenticated email into leader form & load server-side draft / existing registration
   useEffect(() => {
@@ -169,10 +177,8 @@ export function RegistrationWizard() {
   }, [user]);
 
   const totalFee = useMemo(() => {
-    if (regType === "solo") return event.solo_fee_inr;
-    if (regType === "team_2") return event.team2_fee_inr;
-    return event.team4_fee_inr;
-  }, [regType, event]);
+    return selectedTier?.fee_inr ?? event.team2_fee_inr;
+  }, [selectedTier, event.team2_fee_inr]);
 
   const selectedChallenge = useMemo(
     () => challenges.find((c) => c.slug === challengeSlug) || challenges[0],
@@ -251,7 +257,7 @@ export function RegistrationWizard() {
         return;
       }
       setFieldErrors({});
-      const next = regType === "solo" ? 5 : 4;
+      const next = isSoloTier ? 5 : 4;
       setStep(next);
       void persistDraft(next);
       return;
@@ -311,7 +317,7 @@ export function RegistrationWizard() {
 
   const goBack = () => {
     setGlobalError(null);
-    if (step === 5 && regType === "solo") {
+    if (step === 5 && isSoloTier) {
       setStep(3);
       return;
     }
@@ -508,35 +514,13 @@ export function RegistrationWizard() {
                 </p>
               </div>
               <div className="grid gap-5 md:grid-cols-3">
-                {[
-                  {
-                    id: "solo" as RegistrationType,
-                    title: "Solo",
-                    size: "1 Participant",
-                    fee: event.solo_fee_inr,
-                    desc: "Participate individually as a builder, student, or independent developer.",
-                  },
-                  {
-                    id: "team_2" as RegistrationType,
-                    title: "Team of Two",
-                    size: "2 Participants",
-                    fee: event.team2_fee_inr,
-                    desc: "Pair up across colleges or organisations on a single shared challenge.",
-                  },
-                  {
-                    id: "team_4" as RegistrationType,
-                    title: "Team of Four",
-                    size: "4 Participants",
-                    fee: event.team4_fee_inr,
-                    desc: "Full 4-member squad with mixed students and professionals allowed.",
-                  },
-                ].map((opt) => {
-                  const selected = regType === opt.id;
+                {activeTiers.map((tier) => {
+                  const selected = regType === tier.code;
                   return (
                     <button
                       type="button"
-                      key={opt.id}
-                      onClick={() => setRegType(opt.id)}
+                      key={tier.code}
+                      onClick={() => setRegType(tier.code)}
                       className={`text-left rounded-2xl p-6 transition ${
                         selected
                           ? "border-2 border-[#00D4FF] bg-[#132044] shadow-xl shadow-[#00D4FF]/10"
@@ -544,13 +528,13 @@ export function RegistrationWizard() {
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-lg font-bold text-white">{opt.title}</span>
+                        <span className="text-lg font-bold text-white">{tier.label}</span>
                         <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-[#00D4FF]">
-                          {opt.size}
+                          {tier.team_size} {tier.team_size === 1 ? "Participant" : "Participants"}
                         </span>
                       </div>
-                      <p className="mt-4 text-3xl font-extrabold text-white">₹{formatINR(opt.fee)}</p>
-                      <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{opt.desc}</p>
+                      <p className="mt-4 text-3xl font-extrabold text-white">₹{formatINR(tier.fee_inr)}</p>
+                      <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{tier.description}</p>
                     </button>
                   );
                 })}
@@ -704,13 +688,13 @@ export function RegistrationWizard() {
               <div className="glass-panel rounded-2xl p-6 space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-[#AAB4C8]">
-                    Team Name {regType === "solo" ? "(optional)" : "*"}
+                    Team Name {isSoloTier ? "(optional)" : "*"}
                   </label>
                   <input
                     type="text"
                     value={teamInfo.team_name}
                     onChange={(e) => setTeamInfo({ ...teamInfo, team_name: e.target.value })}
-                    placeholder={regType === "solo" ? "Optional handle or team name" : "e.g. CivicStack"}
+                    placeholder={isSoloTier ? "Optional handle or team name" : "e.g. CivicStack"}
                     className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
                   />
                   {fieldErrors.team?.team_name && (
@@ -861,7 +845,7 @@ export function RegistrationWizard() {
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-bold uppercase text-[#00D4FF]">Participants ({1 + members.length})</span>
                   <button
-                    onClick={() => setStep(regType === "solo" ? 3 : 4)}
+                    onClick={() => setStep(isSoloTier ? 3 : 4)}
                     className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white"
                   >
                     <Edit3 className="h-3 w-3" /> Edit Members
@@ -954,10 +938,10 @@ export function RegistrationWizard() {
                   <div className="mt-6 rounded-2xl border border-[#4263FF]/40 bg-[#4263FF]/10 p-5">
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                       <CreditCard className="h-4 w-4 text-[#00D4FF]" />
-                      Dummy Payment Gateway (Development Mode Simulation)
+                      Test Payment Simulator (Development Mode)
                     </div>
                     <p className="mt-1 text-xs text-[#AAB4C8]">
-                      Uses the unified backend PaymentProvider verification pipeline. Simulation controls are disabled in production.
+                      Simulate a payment outcome to test registration confirmation. Disabled in production.
                     </p>
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <button

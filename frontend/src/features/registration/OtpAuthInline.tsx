@@ -15,7 +15,7 @@ export function OtpAuthInline({
   initialEmail = "",
   onVerified,
   title = "Verify Your Email to Continue",
-  subtitle = "Passwordless verification via one-time email code. Your session is protected by HttpOnly cookies.",
+  subtitle = "Verify your email with a one-time code to continue.",
 }: Props) {
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState("");

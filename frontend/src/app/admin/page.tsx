@@ -3,16 +3,34 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getApiBaseUrl } from "@/lib/api";
-import { AdminUser, EventConfig, Registration } from "@/types";
+import {
+  AdminUser,
+  AuditLogRecord,
+  Challenge,
+  ContactInquiry,
+  EventConfig,
+  NotificationRecord,
+  Registration,
+} from "@/types";
+import {
+  AdminChallengesPanel,
+  AdminInquiriesPanel,
+  AdminOperationsPanel,
+} from "@/components/admin/AdminDynamicPanels";
 import {
   BarChart3,
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Layers,
   LogOut,
+  Mail,
+  MessageSquare,
+  Plus,
   Search,
   Settings,
   ShieldCheck,
+  Trash2,
   Wallet,
 } from "lucide-react";
 
@@ -76,12 +94,18 @@ interface PaymentRow {
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
-  const [tab, setTab] = useState<"overview" | "registrations" | "payments" | "config">("overview");
+  const [tab, setTab] = useState<
+    "overview" | "registrations" | "payments" | "challenges" | "inquiries" | "operations" | "config"
+  >("overview");
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [regs, setRegs] = useState<RegSummary[]>([]);
   const [selectedReg, setSelectedReg] = useState<Registration | null>(null);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [eventCfg, setEventCfg] = useState<EventConfig | null>(null);
+  const [challenges, setChallenges] = useState<Challenge[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
 
   const [filters, setFilters] = useState({ q: "", challenge: "", payment_status: "", type: "" });
   const [reconcileOrder, setReconcileOrder] = useState<string | null>(null);
@@ -95,6 +119,9 @@ export default function AdminDashboardPage() {
         loadOverview();
         loadRegistrations();
         loadEventConfig();
+        loadChallenges();
+        loadInquiries();
+        loadOperations();
         if (res.admin.role === "super_admin" || res.admin.role === "finance_manager") {
           loadPayments();
         }
@@ -132,6 +159,27 @@ export default function AdminDashboardPage() {
       .catch(() => {});
   };
 
+  const loadChallenges = () => {
+    apiFetch<{ challenges: Challenge[] }>("/admin/challenges", { isAdmin: true })
+      .then((r) => setChallenges(r.challenges || []))
+      .catch(() => {});
+  };
+
+  const loadInquiries = () => {
+    apiFetch<{ inquiries: ContactInquiry[] }>("/admin/inquiries", { isAdmin: true })
+      .then((r) => setInquiries(r.inquiries || []))
+      .catch(() => {});
+  };
+
+  const loadOperations = () => {
+    apiFetch<{ notifications: NotificationRecord[] }>("/admin/notifications", { isAdmin: true })
+      .then((r) => setNotifications(r.notifications || []))
+      .catch(() => {});
+    apiFetch<{ audit_logs: AuditLogRecord[] }>("/admin/audit-logs?limit=50", { isAdmin: true })
+      .then((r) => setAuditLogs(r.audit_logs || []))
+      .catch(() => {});
+  };
+
   const handleReconcile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reconcileOrder) return;
@@ -157,17 +205,30 @@ export default function AdminDashboardPage() {
         isAdmin: true,
         body: JSON.stringify({
           name: eventCfg.name,
+          tagline: eventCfg.tagline,
           description: eventCfg.description,
           is_registration_open: eventCfg.is_registration_open,
+          registration_capacity: eventCfg.registration_capacity ? Number(eventCfg.registration_capacity) : null,
+          event_start_date: eventCfg.event_start_date || "",
+          registration_deadline: eventCfg.registration_deadline || "",
+          finale_date: eventCfg.finale_date || "",
+          finale_venue: eventCfg.finale_venue || "",
           solo_fee_inr: Number(eventCfg.solo_fee_inr),
           team2_fee_inr: Number(eventCfg.team2_fee_inr),
           team4_fee_inr: Number(eventCfg.team4_fee_inr),
-          finale_venue: eventCfg.finale_venue || "",
+          registration_tiers: eventCfg.registration_tiers || [],
+          timeline: eventCfg.timeline || [],
+          prize_pool_total_inr: Number(eventCfg.prize_pool_total_inr),
+          prize_pool_confirmed: eventCfg.prize_pool_confirmed,
+          prizes: eventCfg.prizes || [],
+          faqs: eventCfg.faqs || [],
           contact_email: eventCfg.contact_email || "",
           contact_phone: eventCfg.contact_phone || "",
+          social_links: eventCfg.social_links || {},
           announcement_banner: eventCfg.announcement_banner || "",
           refund_policy: eventCfg.refund_policy || "",
-          prize_pool_confirmed: eventCfg.prize_pool_confirmed,
+          terms_version: eventCfg.terms_version || "v1.0",
+          privacy_version: eventCfg.privacy_version || "v1.0",
         }),
       });
       setEventCfg(res.event);
@@ -213,6 +274,9 @@ export default function AdminDashboardPage() {
               { id: "overview", label: "Overview", icon: BarChart3, show: true },
               { id: "registrations", label: "Registrations", icon: FileSpreadsheet, show: true },
               { id: "payments", label: "Payments", icon: Wallet, show: canFinance },
+              { id: "challenges", label: "Challenges", icon: Layers, show: true },
+              { id: "inquiries", label: "Inquiries", icon: MessageSquare, show: true },
+              { id: "operations", label: "Notifications & Logs", icon: Mail, show: true },
               { id: "config", label: "Event Config", icon: Settings, show: canConfig },
             ]
               .filter((t) => t.show)
@@ -533,35 +597,119 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
+        {/* CHALLENGES TAB */}
+        {tab === "challenges" && (
+          <AdminChallengesPanel
+            challenges={challenges}
+            canEdit={canConfig}
+            onRefresh={loadChallenges}
+          />
+        )}
+
+        {/* INQUIRIES TAB */}
+        {tab === "inquiries" && (
+          <AdminInquiriesPanel
+            inquiries={inquiries}
+            canEdit={canConfig}
+            onRefresh={loadInquiries}
+          />
+        )}
+
+        {/* NOTIFICATIONS & AUDIT LOGS TAB */}
+        {tab === "operations" && (
+          <AdminOperationsPanel
+            notifications={notifications}
+            auditLogs={auditLogs}
+            canSend={canConfig}
+            onRefresh={loadOperations}
+          />
+        )}
+
         {/* EVENT CONFIG TAB */}
         {tab === "config" && canConfig && eventCfg && (
-          <form onSubmit={handleSaveConfig} className="glass-panel rounded-2xl p-6 space-y-5">
+          <form onSubmit={handleSaveConfig} className="glass-panel rounded-2xl p-6 space-y-6">
             <h2 className="text-lg font-bold text-white">Event Configuration</h2>
+            <div className="grid gap-4 sm:grid-cols-2 text-xs">
+              <div>
+                <label className="text-[#AAB4C8]">Event Name</label>
+                <input
+                  type="text"
+                  value={eventCfg.name}
+                  onChange={(e) => setEventCfg({ ...eventCfg, name: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#AAB4C8]">Tagline</label>
+                <input
+                  type="text"
+                  value={eventCfg.tagline}
+                  onChange={(e) => setEventCfg({ ...eventCfg, tagline: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-3 text-xs">
               <div>
-                <label className="text-[#AAB4C8]">Solo Fee (INR)</label>
+                <label className="text-[#AAB4C8]">Total Prize Pool (INR)</label>
                 <input
                   type="number"
-                  value={eventCfg.solo_fee_inr}
-                  onChange={(e) => setEventCfg({ ...eventCfg, solo_fee_inr: Number(e.target.value) })}
+                  value={eventCfg.prize_pool_total_inr}
+                  onChange={(e) => setEventCfg({ ...eventCfg, prize_pool_total_inr: Number(e.target.value) })}
                   className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
                 />
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Team of 2 Fee (INR)</label>
+                <label className="text-[#AAB4C8]">Registration Capacity (blank = unlimited)</label>
                 <input
                   type="number"
-                  value={eventCfg.team2_fee_inr}
-                  onChange={(e) => setEventCfg({ ...eventCfg, team2_fee_inr: Number(e.target.value) })}
+                  value={eventCfg.registration_capacity ?? ""}
+                  onChange={(e) =>
+                    setEventCfg({
+                      ...eventCfg,
+                      registration_capacity: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
                   className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
                 />
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Team of 4 Fee (INR)</label>
+                <label className="text-[#AAB4C8]">Finale Venue</label>
                 <input
-                  type="number"
-                  value={eventCfg.team4_fee_inr}
-                  onChange={(e) => setEventCfg({ ...eventCfg, team4_fee_inr: Number(e.target.value) })}
+                  type="text"
+                  value={eventCfg.finale_venue || ""}
+                  onChange={(e) => setEventCfg({ ...eventCfg, finale_venue: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#AAB4C8]">Event Start Date (ISO / YYYY-MM-DDTHH:MM:SSZ)</label>
+                <input
+                  type="text"
+                  placeholder="2026-12-15T00:00:00Z"
+                  value={eventCfg.event_start_date || ""}
+                  onChange={(e) => setEventCfg({ ...eventCfg, event_start_date: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#AAB4C8]">Registration Deadline (ISO)</label>
+                <input
+                  type="text"
+                  placeholder="2026-12-10T23:59:59Z"
+                  value={eventCfg.registration_deadline || ""}
+                  onChange={(e) => setEventCfg({ ...eventCfg, registration_deadline: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#AAB4C8]">Finale Date (ISO)</label>
+                <input
+                  type="text"
+                  placeholder="2027-01-15T10:00:00Z"
+                  value={eventCfg.finale_date || ""}
+                  onChange={(e) => setEventCfg({ ...eventCfg, finale_date: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
                 />
               </div>
@@ -583,25 +731,378 @@ export default function AdminDashboardPage() {
                   className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
                 />
               </div>
-              <div>
-                <label className="text-[#AAB4C8]">Finale Venue</label>
-                <input
-                  type="text"
-                  value={eventCfg.finale_venue || ""}
-                  onChange={(e) => setEventCfg({ ...eventCfg, finale_venue: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[#AAB4C8]">Terms Ver</label>
+                  <input
+                    type="text"
+                    value={eventCfg.terms_version}
+                    onChange={(e) => setEventCfg({ ...eventCfg, terms_version: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[#AAB4C8]">Privacy Ver</label>
+                  <input
+                    type="text"
+                    value={eventCfg.privacy_version}
+                    onChange={(e) => setEventCfg({ ...eventCfg, privacy_version: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="text-xs">
-              <label className="text-[#AAB4C8]">Announcement Banner</label>
-              <input
-                type="text"
-                value={eventCfg.announcement_banner || ""}
-                onChange={(e) => setEventCfg({ ...eventCfg, announcement_banner: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
+            {/* Dynamic Registration Tiers */}
+            <div className="space-y-3 border-t border-white/10 pt-5 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">Registration Tiers & Pricing</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEventCfg({
+                      ...eventCfg,
+                      registration_tiers: [
+                        ...(eventCfg.registration_tiers || []),
+                        {
+                          code: `tier_${(eventCfg.registration_tiers?.length || 0) + 1}`,
+                          label: "New Tier",
+                          team_size: 3,
+                          fee_inr: 1799,
+                          description: "3 Members",
+                          is_active: true,
+                          sort_order: (eventCfg.registration_tiers?.length || 0) + 1,
+                        },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 font-semibold text-[#00D4FF]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Tier
+                </button>
+              </div>
+              {(eventCfg.registration_tiers || []).map((tier, idx) => (
+                <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-6">
+                  <input
+                    value={tier.code}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.registration_tiers || [])];
+                      next[idx] = { ...tier, code: e.target.value };
+                      setEventCfg({ ...eventCfg, registration_tiers: next });
+                    }}
+                    placeholder="code (e.g. team_3)"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    value={tier.label}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.registration_tiers || [])];
+                      next[idx] = { ...tier, label: e.target.value };
+                      setEventCfg({ ...eventCfg, registration_tiers: next });
+                    }}
+                    placeholder="Label"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={tier.team_size}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.registration_tiers || [])];
+                      next[idx] = { ...tier, team_size: Number(e.target.value) };
+                      setEventCfg({ ...eventCfg, registration_tiers: next });
+                    }}
+                    placeholder="Team Size"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={tier.fee_inr}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.registration_tiers || [])];
+                      next[idx] = { ...tier, fee_inr: Number(e.target.value) };
+                      setEventCfg({ ...eventCfg, registration_tiers: next });
+                    }}
+                    placeholder="Fee (INR)"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    value={tier.description}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.registration_tiers || [])];
+                      next[idx] = { ...tier, description: e.target.value };
+                      setEventCfg({ ...eventCfg, registration_tiers: next });
+                    }}
+                    placeholder="Description"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={tier.is_active}
+                        onChange={(e) => {
+                          const next = [...(eventCfg.registration_tiers || [])];
+                          next[idx] = { ...tier, is_active: e.target.checked };
+                          setEventCfg({ ...eventCfg, registration_tiers: next });
+                        }}
+                      />
+                      <span>Active</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEventCfg({
+                          ...eventCfg,
+                          registration_tiers: (eventCfg.registration_tiers || []).filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="text-rose-300 hover:text-rose-200"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Dynamic Prize Tiers */}
+            <div className="space-y-3 border-t border-white/10 pt-5 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">Winner Prize Tiers</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEventCfg({
+                      ...eventCfg,
+                      prizes: [
+                        ...(eventCfg.prizes || []),
+                        { rank: (eventCfg.prizes?.length || 0) + 1, title: "Special Award", amount_inr: 5000, status: "proposed" },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 font-semibold text-[#00D4FF]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Prize
+                </button>
+              </div>
+              {(eventCfg.prizes || []).map((pr, idx) => (
+                <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-5">
+                  <input
+                    type="number"
+                    value={pr.rank}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.prizes || [])];
+                      next[idx] = { ...pr, rank: Number(e.target.value) };
+                      setEventCfg({ ...eventCfg, prizes: next });
+                    }}
+                    placeholder="Rank"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    value={pr.title}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.prizes || [])];
+                      next[idx] = { ...pr, title: e.target.value };
+                      setEventCfg({ ...eventCfg, prizes: next });
+                    }}
+                    placeholder="Title"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+                  />
+                  <input
+                    type="number"
+                    value={pr.amount_inr}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.prizes || [])];
+                      next[idx] = { ...pr, amount_inr: Number(e.target.value) };
+                      setEventCfg({ ...eventCfg, prizes: next });
+                    }}
+                    placeholder="Amount (INR)"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      value={pr.status}
+                      onChange={(e) => {
+                        const next = [...(eventCfg.prizes || [])];
+                        next[idx] = { ...pr, status: e.target.value };
+                        setEventCfg({ ...eventCfg, prizes: next });
+                      }}
+                      className="rounded-lg border border-white/15 bg-[#0E162B] px-2 py-1.5 text-white"
+                    >
+                      <option value="proposed">proposed</option>
+                      <option value="confirmed">confirmed</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEventCfg({
+                          ...eventCfg,
+                          prizes: (eventCfg.prizes || []).filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="text-rose-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Dynamic FAQs */}
+            <div className="space-y-3 border-t border-white/10 pt-5 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">FAQs ({(eventCfg.faqs || []).length})</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEventCfg({
+                      ...eventCfg,
+                      faqs: [...(eventCfg.faqs || []), { q: "New Question?", a: "Answer details." }],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 font-semibold text-[#00D4FF]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add FAQ
+                </button>
+              </div>
+              {(eventCfg.faqs || []).map((faq, idx) => (
+                <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-12">
+                  <input
+                    value={faq.q}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.faqs || [])];
+                      next[idx] = { ...faq, q: e.target.value };
+                      setEventCfg({ ...eventCfg, faqs: next });
+                    }}
+                    placeholder="Question"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-5"
+                  />
+                  <input
+                    value={faq.a}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.faqs || [])];
+                      next[idx] = { ...faq, a: e.target.value };
+                      setEventCfg({ ...eventCfg, faqs: next });
+                    }}
+                    placeholder="Answer"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-6"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEventCfg({
+                        ...eventCfg,
+                        faqs: (eventCfg.faqs || []).filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="text-rose-300 sm:col-span-1 flex items-center justify-center"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Dynamic Event Timeline / Rounds */}
+            <div className="space-y-3 border-t border-white/10 pt-5 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">Event Timeline / Rounds ({(eventCfg.timeline || []).length})</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEventCfg({
+                      ...eventCfg,
+                      timeline: [
+                        ...(eventCfg.timeline || []),
+                        { stage: `Round ${(eventCfg.timeline?.length || 0) + 1}`, title: "New Stage", window: "TBD", description: "Stage description." },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 font-semibold text-[#00D4FF]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Stage
+                </button>
+              </div>
+              {(eventCfg.timeline || []).map((st, idx) => (
+                <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-12">
+                  <input
+                    value={st.stage}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.timeline || [])];
+                      next[idx] = { ...st, stage: e.target.value };
+                      setEventCfg({ ...eventCfg, timeline: next });
+                    }}
+                    placeholder="Stage"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+                  />
+                  <input
+                    value={st.title}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.timeline || [])];
+                      next[idx] = { ...st, title: e.target.value };
+                      setEventCfg({ ...eventCfg, timeline: next });
+                    }}
+                    placeholder="Title"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-3"
+                  />
+                  <input
+                    value={st.window}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.timeline || [])];
+                      next[idx] = { ...st, window: e.target.value };
+                      setEventCfg({ ...eventCfg, timeline: next });
+                    }}
+                    placeholder="Window"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+                  />
+                  <input
+                    value={st.description}
+                    onChange={(e) => {
+                      const next = [...(eventCfg.timeline || [])];
+                      next[idx] = { ...st, description: e.target.value };
+                      setEventCfg({ ...eventCfg, timeline: next });
+                    }}
+                    placeholder="Description"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-4"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEventCfg({
+                        ...eventCfg,
+                        timeline: (eventCfg.timeline || []).filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="text-rose-300 sm:col-span-1 flex items-center justify-center"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 text-xs border-t border-white/10 pt-5">
+              <div>
+                <label className="text-[#AAB4C8]">Announcement Banner</label>
+                <input
+                  type="text"
+                  value={eventCfg.announcement_banner || ""}
+                  onChange={(e) => setEventCfg({ ...eventCfg, announcement_banner: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#AAB4C8]">Refund Policy</label>
+                <input
+                  type="text"
+                  value={eventCfg.refund_policy || ""}
+                  onChange={(e) => setEventCfg({ ...eventCfg, refund_policy: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-6 text-xs">

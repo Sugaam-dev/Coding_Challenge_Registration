@@ -18,6 +18,8 @@ html {
   scroll-behavior: smooth;
   background-color: var(--bg-navy);
   color: var(--text-primary);
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
@@ -25,7 +27,21 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  max-width: 100%;
   overflow-x: hidden;
+}
+
+/* Scale typography & container breathing room gracefully on 2K / 4K displays */
+@media (min-width: 1920px) {
+  html {
+    font-size: 17px;
+  }
+}
+
+@media (min-width: 2560px) {
+  html {
+    font-size: 19px;
+  }
 }
 
 .glass-panel {

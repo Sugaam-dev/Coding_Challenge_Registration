@@ -78,7 +78,7 @@ export default function ParticipantDashboardPage() {
                 <h1 className="mt-1 text-3xl font-extrabold text-white">
                   Welcome, {user.full_name || user.email}
                 </h1>
-                <p className="text-xs text-[#AAB4C8]">Signed in via HttpOnly JWT session ({user.email})</p>
+                <p className="text-xs text-[#AAB4C8]">Signed in as {user.email}</p>
               </div>
               <div className="flex items-center gap-3">
                 <button

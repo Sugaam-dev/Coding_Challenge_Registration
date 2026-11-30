@@ -1,0 +1,583 @@
+"use client";
+
+import React, { useState } from "react";
+import { apiFetch } from "@/lib/api";
+import {
+  AuditLogRecord,
+  Challenge,
+  ContactInquiry,
+  NotificationRecord,
+} from "@/types";
+import { CheckCircle2, Mail, MessageSquare, Plus, Shield, Trash2 } from "lucide-react";
+
+interface ChallengesPanelProps {
+  challenges: Challenge[];
+  canEdit: boolean;
+  onRefresh: () => void;
+}
+
+const EMPTY_CHALLENGE = {
+  slug: "",
+  code: "",
+  sector: "",
+  title: "",
+  short_summary: "",
+  problem_statement: "",
+  expected_social_impact: "",
+  accent_color: "#00D4FF",
+  sort_order: 5,
+  is_active: true,
+  what_to_build_text: "",
+  expected_features_text: "",
+  deliverables_text: "",
+};
+
+export function AdminChallengesPanel({ challenges, canEdit, onRefresh }: ChallengesPanelProps) {
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState(EMPTY_CHALLENGE);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const startCreate = () => {
+    setEditingSlug(null);
+    setCreating(true);
+    setForm({ ...EMPTY_CHALLENGE, sort_order: challenges.length + 1 });
+    setMsg(null);
+  };
+
+  const startEdit = (ch: Challenge) => {
+    setCreating(false);
+    setEditingSlug(ch.slug);
+    setForm({
+      slug: ch.slug,
+      code: ch.code,
+      sector: ch.sector,
+      title: ch.title,
+      short_summary: ch.short_summary,
+      problem_statement: ch.problem_statement,
+      expected_social_impact: ch.expected_social_impact,
+      accent_color: ch.accent_color || "#00D4FF",
+      sort_order: ch.sort_order || 1,
+      is_active: ch.is_active !== false,
+      what_to_build_text: (ch.what_to_build || []).join("\n"),
+      expected_features_text: (ch.expected_features || []).join("\n"),
+      deliverables_text: (ch.deliverables || []).join("\n"),
+    });
+    setMsg(null);
+  };
+
+  const splitLines = (v: string) =>
+    v
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    const payload = {
+      slug: form.slug,
+      code: form.code,
+      sector: form.sector,
+      title: form.title,
+      short_summary: form.short_summary,
+      problem_statement: form.problem_statement,
+      expected_social_impact: form.expected_social_impact,
+      accent_color: form.accent_color,
+      sort_order: Number(form.sort_order),
+      is_active: form.is_active,
+      what_to_build: splitLines(form.what_to_build_text),
+      expected_features: splitLines(form.expected_features_text),
+      deliverables: splitLines(form.deliverables_text),
+    };
+
+    try {
+      if (creating) {
+        await apiFetch("/admin/challenges", {
+          method: "POST",
+          isAdmin: true,
+          body: JSON.stringify(payload),
+        });
+        setMsg("Challenge created.");
+      } else if (editingSlug) {
+        await apiFetch(`/admin/challenges/${editingSlug}`, {
+          method: "PUT",
+          isAdmin: true,
+          body: JSON.stringify(payload),
+        });
+        setMsg("Challenge updated.");
+      }
+      setCreating(false);
+      setEditingSlug(null);
+      onRefresh();
+    } catch (err) {
+      setMsg((err as Error).message || "Failed to save challenge.");
+    }
+  };
+
+  const handleDelete = async (slug: string) => {
+    try {
+      const res = await apiFetch<{ deleted: boolean; deactivated: boolean }>(`/admin/challenges/${slug}`, {
+        method: "DELETE",
+        isAdmin: true,
+      });
+      setMsg(res.deactivated ? "Challenge has existing registrations — marked inactive." : "Challenge deleted.");
+      onRefresh();
+    } catch (err) {
+      setMsg((err as Error).message || "Failed to delete challenge.");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-white">Challenge Tracks ({challenges.length})</h2>
+          <p className="text-xs text-[#AAB4C8]">Add, edit, reorder, or disable tracks shown to participants.</p>
+        </div>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={startCreate}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-4 py-2 text-xs font-bold text-white"
+          >
+            <Plus className="h-4 w-4" /> Add Challenge
+          </button>
+        )}
+      </div>
+
+      {msg && (
+        <div className="flex items-center gap-2 rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-4 py-2.5 text-xs text-[#00D4FF]">
+          <CheckCircle2 className="h-4 w-4" />
+          <span>{msg}</span>
+        </div>
+      )}
+
+      {(creating || editingSlug) && canEdit && (
+        <form onSubmit={handleSubmit} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
+          <h3 className="text-sm font-bold text-white">
+            {creating ? "Create New Challenge" : `Edit Challenge: ${editingSlug}`}
+          </h3>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div>
+              <label className="text-[#AAB4C8]">Slug *</label>
+              <input
+                required
+                disabled={!creating}
+                value={form.slug}
+                onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                placeholder="e.g. clean-energy"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white disabled:opacity-60"
+              />
+            </div>
+            <div>
+              <label className="text-[#AAB4C8]">Code</label>
+              <input
+                value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value })}
+                placeholder="CHALLENGE 05"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="text-[#AAB4C8]">Sector *</label>
+              <input
+                required
+                value={form.sector}
+                onChange={(e) => setForm({ ...form, sector: e.target.value })}
+                placeholder="ENERGY"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[#AAB4C8]">Order</label>
+                <input
+                  type="number"
+                  value={form.sort_order}
+                  onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#AAB4C8]">Color</label>
+                <input
+                  type="text"
+                  value={form.accent_color}
+                  onChange={(e) => setForm({ ...form, accent_color: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[#AAB4C8]">Title *</label>
+            <input
+              required
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-[#AAB4C8]">Short Summary</label>
+              <textarea
+                rows={2}
+                value={form.short_summary}
+                onChange={(e) => setForm({ ...form, short_summary: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="text-[#AAB4C8]">Expected Social Impact</label>
+              <textarea
+                rows={2}
+                value={form.expected_social_impact}
+                onChange={(e) => setForm({ ...form, expected_social_impact: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[#AAB4C8]">Problem Statement</label>
+            <textarea
+              rows={3}
+              value={form.problem_statement}
+              onChange={(e) => setForm({ ...form, problem_statement: e.target.value })}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="text-[#AAB4C8]">What to Build (one per line)</label>
+              <textarea
+                rows={3}
+                value={form.what_to_build_text}
+                onChange={(e) => setForm({ ...form, what_to_build_text: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="text-[#AAB4C8]">Expected Features (one per line)</label>
+              <textarea
+                rows={3}
+                value={form.expected_features_text}
+                onChange={(e) => setForm({ ...form, expected_features_text: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="text-[#AAB4C8]">Deliverables (one per line)</label>
+              <textarea
+                rows={3}
+                value={form.deliverables_text}
+                onChange={(e) => setForm({ ...form, deliverables_text: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={form.is_active}
+              onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
+            />
+            <span>Active (visible to participants)</span>
+          </label>
+
+          <div className="flex gap-3">
+            <button type="submit" className="rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B]">
+              {creating ? "Create Challenge" : "Save Challenge"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreating(false);
+                setEditingSlug(null);
+              }}
+              className="text-[#AAB4C8]"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {challenges.map((ch) => (
+          <div key={ch.id} className="glass-panel rounded-2xl p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                  style={{ backgroundColor: `${ch.accent_color}22`, color: ch.accent_color }}
+                >
+                  {ch.code} • {ch.sector}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    ch.is_active !== false ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"
+                  }`}
+                >
+                  {ch.is_active !== false ? "ACTIVE" : "INACTIVE"}
+                </span>
+              </div>
+              <h3 className="mt-2.5 text-sm font-bold text-white">{ch.title}</h3>
+              <p className="mt-1 text-xs text-[#AAB4C8]">{ch.short_summary}</p>
+            </div>
+            {canEdit && (
+              <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => startEdit(ch)}
+                  className="font-semibold text-[#00D4FF] hover:underline"
+                >
+                  Edit Challenge
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(ch.slug)}
+                  className="inline-flex items-center gap-1 text-rose-300 hover:text-rose-200"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Delete / Disable
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface InquiriesPanelProps {
+  inquiries: ContactInquiry[];
+  canEdit: boolean;
+  onRefresh: () => void;
+}
+
+export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: InquiriesPanelProps) {
+  const [filter, setFilter] = useState<string>("");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const visible = filter ? inquiries.filter((i) => i.status === filter) : inquiries;
+
+  const updateStatus = async (id: string, status: string) => {
+    await apiFetch(`/admin/inquiries/${id}`, {
+      method: "PATCH",
+      isAdmin: true,
+      body: JSON.stringify({ status, admin_notes: notes[id] || "" }),
+    });
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <MessageSquare className="h-4 w-4 text-[#00D4FF]" />
+          <h2 className="text-lg font-bold text-white">Contact Inquiries ({visible.length})</h2>
+        </div>
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="rounded-xl border border-white/15 bg-[#0E162B] px-3 py-1.5 text-xs text-white"
+        >
+          <option value="">All Statuses</option>
+          <option value="NEW">NEW</option>
+          <option value="IN_PROGRESS">IN_PROGRESS</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </select>
+      </div>
+
+      <div className="space-y-3">
+        {visible.length === 0 ? (
+          <div className="glass-panel rounded-2xl p-6 text-center text-xs text-[#AAB4C8]">
+            No contact inquiries found.
+          </div>
+        ) : (
+          visible.map((inq) => (
+            <div key={inq.id} className="glass-panel rounded-2xl p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-bold text-white">{inq.subject}</p>
+                  <p className="text-[#AAB4C8]">
+                    {inq.name} • <span className="text-[#00D4FF]">{inq.email}</span> •{" "}
+                    {new Date(inq.created_at).toLocaleString()}
+                  </p>
+                </div>
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-semibold text-[#00D4FF]">
+                  {inq.status}
+                </span>
+              </div>
+              <p className="rounded-xl bg-[#080D1B] p-3 text-[#DCE3F2] leading-relaxed">{inq.message}</p>
+              {canEdit && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Admin notes (optional)"
+                    value={notes[inq.id] ?? inq.admin_notes ?? ""}
+                    onChange={(e) => setNotes({ ...notes, [inq.id]: e.target.value })}
+                    className="flex-1 min-w-[200px] rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
+                  />
+                  {["NEW", "IN_PROGRESS", "RESOLVED"].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => updateStatus(inq.id, st)}
+                      className={`rounded-lg px-3 py-1.5 font-semibold ${
+                        inq.status === st
+                          ? "bg-[#00D4FF] text-[#080D1B]"
+                          : "border border-white/15 text-[#AAB4C8] hover:text-white"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface OperationsPanelProps {
+  notifications: NotificationRecord[];
+  auditLogs: AuditLogRecord[];
+  canSend: boolean;
+  onRefresh: () => void;
+}
+
+export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefresh }: OperationsPanelProps) {
+  const [form, setForm] = useState({
+    recipient_email: "",
+    recipient_name: "",
+    template_key: "event_announcement",
+    title: "",
+    message: "",
+  });
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await apiFetch("/admin/notifications/send", {
+        method: "POST",
+        isAdmin: true,
+        body: JSON.stringify(form),
+      });
+      setMsg("Notification queued for delivery.");
+      setForm({ ...form, recipient_email: "", recipient_name: "", title: "", message: "" });
+      onRefresh();
+    } catch (err) {
+      setMsg((err as Error).message || "Failed to send notification.");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {canSend && (
+        <form onSubmit={handleSend} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
+          <div className="flex items-center gap-2">
+            <Mail className="h-4 w-4 text-[#00D4FF]" />
+            <h2 className="text-base font-bold text-white">Send Notification Email</h2>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <input
+              required
+              type="email"
+              placeholder="Recipient email *"
+              value={form.recipient_email}
+              onChange={(e) => setForm({ ...form, recipient_email: e.target.value })}
+              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+            />
+            <input
+              type="text"
+              placeholder="Recipient name"
+              value={form.recipient_name}
+              onChange={(e) => setForm({ ...form, recipient_name: e.target.value })}
+              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+            />
+            <select
+              value={form.template_key}
+              onChange={(e) => setForm({ ...form, template_key: e.target.value })}
+              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+            >
+              <option value="event_announcement">Event Announcement</option>
+              <option value="registration_reminder">Registration Reminder</option>
+              <option value="round1_reminder">Round 1 Reminder</option>
+              <option value="shortlisting_announcement">Shortlisting Announcement</option>
+              <option value="finale_invitation">Finale Invitation</option>
+            </select>
+          </div>
+          <input
+            type="text"
+            placeholder="Announcement / Email Title"
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+          />
+          <textarea
+            rows={3}
+            required
+            placeholder="Message body *"
+            value={form.message}
+            onChange={(e) => setForm({ ...form, message: e.target.value })}
+            className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+          />
+          {msg && <p className="text-[#00D4FF]">{msg}</p>}
+          <button type="submit" className="rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B]">
+            Send Email
+          </button>
+        </form>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="glass-panel rounded-2xl p-5">
+          <h3 className="text-sm font-bold text-white mb-3">Recent Email Logs ({notifications.length})</h3>
+          <div className="max-h-80 overflow-y-auto space-y-2 text-xs">
+            {notifications.map((n) => (
+              <div key={n.id} className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-3">
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-white truncate">{n.recipient_email}</span>
+                  <span className="text-[#00D4FF]">{n.delivery_status}</span>
+                </div>
+                <p className="text-[#AAB4C8] truncate">{n.subject}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Shield className="h-4 w-4 text-[#00D4FF]" />
+            <h3 className="text-sm font-bold text-white">Recent Audit Logs ({auditLogs.length})</h3>
+          </div>
+          <div className="max-h-80 overflow-y-auto space-y-2 text-xs">
+            {auditLogs.map((a) => (
+              <div key={a.id} className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-3">
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-white">{a.action}</span>
+                  <span className="text-[#AAB4C8]">{a.resource_type}</span>
+                </div>
+                <p className="text-[#AAB4C8] truncate">
+                  {a.actor_email || a.actor_type} • {a.ip_address}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

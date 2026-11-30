@@ -1,4 +1,58 @@
-export type RegistrationType = "solo" | "team_2" | "team_4";
+export type RegistrationType = string;
+
+export interface RegistrationTier {
+  code: string;
+  label: string;
+  team_size: number;
+  fee_inr: number;
+  description: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface TimelineStage {
+  stage: string;
+  title: string;
+  window: string;
+  description: string;
+}
+
+export interface ContactInquiry {
+  id: string;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  status: "NEW" | "IN_PROGRESS" | "RESOLVED" | string;
+  admin_notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipient_email: string;
+  recipient_name: string;
+  template_key: string;
+  subject: string;
+  provider: string;
+  delivery_status: string;
+  error_message?: string;
+  created_at: string;
+  sent_at?: string | null;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  actor_type: string;
+  actor_email: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  details: Record<string, unknown>;
+  ip_address: string;
+  created_at: string;
+}
 
 export type ParticipantCategory =
   | "college_student"
@@ -35,6 +89,8 @@ export interface EventConfig {
   solo_fee_inr: number;
   team2_fee_inr: number;
   team4_fee_inr: number;
+  registration_tiers?: RegistrationTier[];
+  timeline?: TimelineStage[];
   prize_pool_total_inr: number;
   prize_pool_confirmed: boolean;
   prizes: EventPrize[];
@@ -70,6 +126,7 @@ export interface Challenge {
   deliverables: string[];
   accent_color: string;
   sort_order: number;
+  is_active?: boolean;
 }
 
 export interface User {
