@@ -1,8 +1,21 @@
+"use client";
+
 import React from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { fetchCurrentEvent } from "@/services/eventService";
 
 export function Footer() {
+  const { data } = useQuery({
+    queryKey: ["events", "current"],
+    queryFn: fetchCurrentEvent,
+    staleTime: 5 * 60 * 1000,
+  });
+  const socialLinks = Object.entries(data?.event?.social_links || {}).filter(
+    ([, url]) => typeof url === "string" && url.trim() !== ""
+  );
+
   return (
     <footer className="border-t border-white/10 bg-[#060A15] py-14">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1680px]">
@@ -24,6 +37,21 @@ export function Footer() {
               30 Days. Real Problems. Meaningful Innovation. An All-India innovation initiative uniting students,
               engineers, freelancers, and builders to solve practical civic challenges.
             </p>
+            {socialLinks.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-3 text-xs">
+                {socialLinks.map(([platform, url]) => (
+                  <a
+                    key={platform}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 font-medium capitalize text-[#AAB4C8] transition hover:border-[#00D4FF]/40 hover:text-white"
+                  >
+                    {platform}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>

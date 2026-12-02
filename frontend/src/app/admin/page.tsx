@@ -1084,6 +1084,26 @@ export default function AdminDashboardPage() {
               ))}
             </div>
 
+            <div className="grid gap-4 sm:grid-cols-4 text-xs border-t border-white/10 pt-5">
+              {["linkedin", "github", "twitter", "website"].map((key) => (
+                <div key={key}>
+                  <label className="capitalize text-[#AAB4C8]">{key} URL</label>
+                  <input
+                    type="url"
+                    placeholder={`https://${key}.com/...`}
+                    value={eventCfg.social_links?.[key] || ""}
+                    onChange={(e) =>
+                      setEventCfg({
+                        ...eventCfg,
+                        social_links: { ...(eventCfg.social_links || {}), [key]: e.target.value },
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  />
+                </div>
+              ))}
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2 text-xs border-t border-white/10 pt-5">
               <div>
                 <label className="text-[#AAB4C8]">Announcement Banner</label>
