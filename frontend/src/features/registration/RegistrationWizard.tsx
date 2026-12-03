@@ -30,6 +30,7 @@ import {
 } from "@/services/eventService";
 import {
   Challenge,
+  ChallengeCategory,
   EventConfig,
   Participant,
   PaymentRecord,
@@ -38,6 +39,7 @@ import {
   TeamInfo,
 } from "@/types";
 import { ParticipantFormFields } from "./ParticipantFormFields";
+import { CommaListInput } from "@/components/ui/CommaListInput";
 import { OtpAuthInline } from "./OtpAuthInline";
 import { CATEGORY_LABELS, emptyParticipant, validateParticipant } from "./validation";
 
@@ -60,6 +62,8 @@ export function RegistrationWizard() {
 
   const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
   const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
+  const [categories, setCategories] = useState<ChallengeCategory[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
 
   const [step, setStep] = useState<number>(1);
   const [regType, setRegType] = useState<RegistrationType>("team_2");
@@ -104,6 +108,7 @@ export function RegistrationWizard() {
     fetchCurrentEvent().then((d) => {
       setEvent(d.event);
       setChallenges(d.challenges);
+      setCategories(d.categories || []);
     });
 
     const t = searchParams.get("type");
@@ -177,7 +182,7 @@ export function RegistrationWizard() {
   }, [user]);
 
   const totalFee = useMemo(() => {
-    return selectedTier?.fee_inr ?? event.team2_fee_inr;
+    return selectedTier?.initial_fee_inr ?? selectedTier?.fee_inr ?? event.team2_fee_inr;
   }, [selectedTier, event.team2_fee_inr]);
 
   const selectedChallenge = useMemo(
@@ -352,6 +357,11 @@ export function RegistrationWizard() {
         }),
       });
       setPendingReg(regRes.registration);
+
+      if (regRes.registration.registration_status === "CONFIRMED") {
+        setStep(8);
+        return;
+      }
 
       const orderRes = await apiFetch<{ payment: PaymentRecord }>("/payments/create-order", {
         method: "POST",
@@ -533,7 +543,14 @@ export function RegistrationWizard() {
                           {tier.team_size} {tier.team_size === 1 ? "Participant" : "Participants"}
                         </span>
                       </div>
-                      <p className="mt-4 text-3xl font-extrabold text-white">₹{formatINR(tier.fee_inr)}</p>
+                      <p className="mt-4 text-3xl font-extrabold text-white">
+                        ₹{formatINR(tier.initial_fee_inr ?? tier.fee_inr)}
+                      </p>
+                      {(tier.selection_fee_inr ?? 0) > 0 && (
+                        <p className="mt-1 text-[11px] font-medium text-[#00D4FF]">
+                          + ₹{formatINR(tier.selection_fee_inr!)} after Round 1 selection
+                        </p>
+                      )}
                       <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{tier.description}</p>
                     </button>
                   );
@@ -551,8 +568,44 @@ export function RegistrationWizard() {
                   The entire team participates in the same selected challenge track.
                 </p>
               </div>
+              {categories.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("all")}
+                    className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                      selectedCategory === "all"
+                        ? "bg-[#00D4FF] text-[#080D1B]"
+                        : "border border-white/15 bg-white/5 text-[#AAB4C8] hover:text-white"
+                    }`}
+                  >
+                    All ({challenges.length})
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      type="button"
+                      key={cat.id}
+                      onClick={() => setSelectedCategory(cat.slug)}
+                      className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                        selectedCategory === cat.slug
+                          ? "bg-[#00D4FF] text-[#080D1B]"
+                          : "border border-white/15 bg-white/5 text-[#AAB4C8] hover:text-white"
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="grid gap-4 md:grid-cols-2">
-                {challenges.map((ch) => {
+                {challenges
+                  .filter(
+                    (ch) =>
+                      selectedCategory === "all" ||
+                      (ch.category_slug || "").toLowerCase() === selectedCategory.toLowerCase() ||
+                      ch.sector.toLowerCase() === selectedCategory.toLowerCase()
+                  )
+                  .map((ch) => {
                   const selected = challengeSlug === ch.slug;
                   const expanded = expandedChallenge === ch.slug;
                   return (
@@ -612,6 +665,8 @@ export function RegistrationWizard() {
               {!user ? (
                 <OtpAuthInline
                   initialEmail={leader.email}
+                  title="Step 1: Participant Account Sign In or Sign Up"
+                  subtitle="Sign in with your account or create a new OTP-verified account first, then continue filling your Challenge Registration details."
                   onVerified={async (verifiedEmail) => {
                     setLeader((prev) => ({ ...prev, email: verifiedEmail }));
                     await refetchUser();
@@ -707,13 +762,12 @@ export function RegistrationWizard() {
                     <label className="block text-xs font-medium text-[#AAB4C8]">
                       Primary Programming Languages (comma-separated) *
                     </label>
-                    <input
-                      type="text"
-                      value={teamInfo.primary_languages.join(", ")}
-                      onChange={(e) =>
+                    <CommaListInput
+                      value={teamInfo.primary_languages}
+                      onChange={(primary_languages) =>
                         setTeamInfo({
                           ...teamInfo,
-                          primary_languages: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                          primary_languages,
                         })
                       }
                       placeholder="TypeScript, Go, Python"
@@ -727,13 +781,12 @@ export function RegistrationWizard() {
                     <label className="block text-xs font-medium text-[#AAB4C8]">
                       Technical Skills (comma-separated) *
                     </label>
-                    <input
-                      type="text"
-                      value={teamInfo.technical_skills.join(", ")}
-                      onChange={(e) =>
+                    <CommaListInput
+                      value={teamInfo.technical_skills}
+                      onChange={(technical_skills) =>
                         setTeamInfo({
                           ...teamInfo,
-                          technical_skills: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                          technical_skills,
                         })
                       }
                       placeholder="REST APIs, Offline Storage, PostgreSQL"
@@ -749,13 +802,12 @@ export function RegistrationWizard() {
                   <label className="block text-xs font-medium text-[#AAB4C8]">
                     Technology Stack (comma-separated)
                   </label>
-                  <input
-                    type="text"
-                    value={teamInfo.tech_stack.join(", ")}
-                    onChange={(e) =>
+                  <CommaListInput
+                    value={teamInfo.tech_stack}
+                    onChange={(tech_stack) =>
                       setTeamInfo({
                         ...teamInfo,
-                        tech_stack: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                        tech_stack,
                       })
                     }
                     placeholder="Next.js, Go, PostgreSQL, Docker"
@@ -920,12 +972,46 @@ export function RegistrationWizard() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-[#AAB4C8]">Total Payable</p>
+                    <p className="text-xs text-[#AAB4C8]">
+                      {(pendingReg.selection_fee_inr ?? 0) > 0 ? "1st Payment (Due Now)" : "Total Payable"}
+                    </p>
                     <p className="text-3xl font-extrabold text-[#00D4FF]">
-                      ₹{formatINR(pendingReg.total_amount)}
+                      ₹{formatINR(pendingReg.initial_fee_inr ?? pendingReg.total_amount)}
                     </p>
                   </div>
                 </div>
+
+                {(pendingReg.selection_fee_inr ?? 0) > 0 && (
+                  <div className="mt-5 rounded-xl border border-[#00D4FF]/25 bg-[#080D1B]/70 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                      Two-Stage Payment Schedule
+                    </p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3 text-xs">
+                      <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p className="text-[#AAB4C8]">1st Payment (Now — Round 1)</p>
+                        <p className="mt-1 text-base font-bold text-white">
+                          ₹{formatINR(pendingReg.initial_fee_inr ?? pendingReg.total_amount)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p className="text-[#AAB4C8]">2nd Payment (After Shortlist)</p>
+                        <p className="mt-1 text-base font-bold text-[#00D4FF]">
+                          ₹{formatINR(pendingReg.selection_fee_inr!)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p className="text-[#AAB4C8]">Total Track Fee</p>
+                        <p className="mt-1 text-base font-bold text-white">
+                          ₹{formatINR((pendingReg.initial_fee_inr ?? pendingReg.total_amount) + pendingReg.selection_fee_inr!)}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-2.5 text-[11px] text-[#AAB4C8]">
+                      Once your Round 1 solution is shortlisted, your 1st payment is already deducted — you only pay the remaining ₹
+                      {formatINR(pendingReg.selection_fee_inr!)} in your Dashboard to unlock Round 2.
+                    </p>
+                  </div>
+                )}
 
                 {activePayment && activePayment.payment_status !== "CREATED" && (
                   <div className="mt-5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">

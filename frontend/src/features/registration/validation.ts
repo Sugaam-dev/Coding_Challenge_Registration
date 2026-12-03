@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidPhoneNumber } from "react-phone-number-input";
 import { Participant, ParticipantCategory } from "@/types";
 
 export const CATEGORY_LABELS: Record<ParticipantCategory, string> = {
@@ -10,7 +11,28 @@ export const CATEGORY_LABELS: Record<ParticipantCategory, string> = {
 };
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const phoneRegex = /^\+?[0-9\s\-]{8,16}$/;
+const phoneRegex = /^\+?[0-9\s\-]{8,18}$/;
+
+export function isValidPhone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (isValidPhoneNumber(trimmed)) return true;
+  if (!phoneRegex.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15;
+}
+
+export function isValidHttpUrl(raw?: string): boolean {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 500) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export function emptyParticipant(isLeader: boolean, defaultEmail = ""): Participant {
   return {
@@ -45,11 +67,15 @@ export function emptyParticipant(isLeader: boolean, defaultEmail = ""): Particip
 export function validateParticipant(p: Participant): Record<string, string> {
   const errs: Record<string, string> = {};
   if (!p.full_name.trim()) errs.full_name = "Full name is required.";
+  else if (p.full_name.trim().length > 150) errs.full_name = "Full name must be 150 characters or fewer.";
   if (!emailRegex.test(p.email.trim())) errs.email = "Enter a valid email address.";
-  if (!phoneRegex.test(p.phone.trim())) errs.phone = "Enter a valid mobile number (8–16 digits).";
-  if (!p.city.trim()) errs.city = "City is required.";
-  if (!p.state.trim()) errs.state = "State is required.";
+  if (!isValidPhone(p.phone)) errs.phone = "Enter a valid mobile number (8–15 digits).";
+  if (!p.city.trim() || p.city.trim().length > 100) errs.city = "Valid city (1–100 chars) is required.";
+  if (!p.state.trim() || p.state.trim().length > 100) errs.state = "Valid state (1–100 chars) is required.";
   if (!p.country.trim()) errs.country = "Country is required.";
+  if (!isValidHttpUrl(p.portfolio_url)) errs.portfolio_url = "Portfolio URL must start with http:// or https://.";
+  if (!isValidHttpUrl(p.github_url)) errs.github_url = "GitHub URL must start with http:// or https://.";
+  if (!isValidHttpUrl(p.linkedin_url)) errs.linkedin_url = "LinkedIn URL must start with http:// or https://.";
 
   switch (p.participant_category) {
     case "college_student":
@@ -75,8 +101,8 @@ export function validateParticipant(p: Participant): Record<string, string> {
     case "working_professional":
       if (!p.organisation?.trim()) errs.organisation = "Current organisation is required.";
       if (!p.designation?.trim()) errs.designation = "Job designation is required.";
-      if (p.experience_years === null || p.experience_years === undefined || p.experience_years < 0) {
-        errs.experience_years = "Years of experience is required.";
+      if (p.experience_years === null || p.experience_years === undefined || p.experience_years < 0 || p.experience_years > 60) {
+        errs.experience_years = "Years of experience must be between 0 and 60.";
       }
       if (!p.industry_domain?.trim()) errs.industry_domain = "Industry/Domain is required.";
       break;

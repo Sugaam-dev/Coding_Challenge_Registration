@@ -5,9 +5,46 @@ export interface RegistrationTier {
   label: string;
   team_size: number;
   fee_inr: number;
+  initial_fee_inr?: number;
+  selection_fee_inr?: number;
   description: string;
   is_active: boolean;
   sort_order: number;
+}
+
+export interface ChallengeCategory {
+  id: string;
+  event_id: string;
+  slug: string;
+  name: string;
+  description: string;
+  accent_color: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface Submission {
+  id: string;
+  registration_id: string;
+  registration_code?: string;
+  team_name?: string;
+  team_leader_email?: string;
+  challenge_title?: string;
+  challenge_sector?: string;
+  round_number: number;
+  title: string;
+  summary: string;
+  pitch_url?: string;
+  repo_url?: string;
+  demo_video_url?: string;
+  live_url?: string;
+  setup_notes?: string;
+  test_results?: string;
+  review_status: string;
+  score?: number | null;
+  reviewer_notes?: string;
+  submitted_at: string;
+  updated_at: string;
 }
 
 export interface TimelineStage {
@@ -112,6 +149,9 @@ export interface ChallengeDemoScenario {
 export interface Challenge {
   id: string;
   event_id: string;
+  category_id?: string | null;
+  category_slug?: string;
+  category_name?: string;
   slug: string;
   code: string;
   sector: string;
@@ -192,6 +232,7 @@ export interface PaymentRecord {
   amount: number;
   currency: string;
   provider: string;
+  payment_stage?: "INITIAL" | "SELECTION";
   payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";
   provider_reference?: string;
   failure_reason?: string;
@@ -211,6 +252,11 @@ export interface Registration {
   team_name?: string;
   team_leader_email: string;
   total_amount: number;
+  initial_fee_inr?: number;
+  selection_fee_inr?: number;
+  initial_paid_amount?: number;
+  selection_paid_amount?: number;
+  selection_status?: string;
   currency: string;
   registration_status: "DRAFT" | "PENDING_PAYMENT" | "PAYMENT_PROCESSING" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
   payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";

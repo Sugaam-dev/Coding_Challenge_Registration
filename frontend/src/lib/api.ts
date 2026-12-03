@@ -27,9 +27,11 @@ function getCookie(name: string): string | null {
 
 let csrfPromise: Promise<string | null> | null = null;
 
-async function ensureCSRFToken(): Promise<string | null> {
-  const existing = getCookie("pmrg_csrf_token");
-  if (existing) return existing;
+async function ensureCSRFToken(force = false): Promise<string | null> {
+  if (!force) {
+    const existing = getCookie("pmrg_csrf_token");
+    if (existing) return existing;
+  }
 
   if (!csrfPromise) {
     csrfPromise = fetch(`${API_BASE}/auth/csrf`, {
@@ -60,11 +62,19 @@ async function refreshSession(isAdmin: boolean): Promise<boolean> {
   const runner = (async () => {
     const csrf = await ensureCSRFToken();
     const path = isAdmin ? "/admin/auth/refresh" : "/auth/refresh";
-    const res = await fetch(`${API_BASE}${path}`, {
+    let res = await fetch(`${API_BASE}${path}`, {
       method: "POST",
       credentials: "include",
       headers: csrf ? { "X-CSRF-Token": csrf } : {},
     });
+    if (res.status === 403) {
+      const freshCsrf = await ensureCSRFToken(true);
+      res = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        credentials: "include",
+        headers: freshCsrf ? { "X-CSRF-Token": freshCsrf } : {},
+      });
+    }
     return res.ok;
   })()
     .catch(() => false)
@@ -104,6 +114,19 @@ export async function apiFetch<T>(
     headers,
     credentials: "include",
   });
+
+  if (isMutating && res.status === 403) {
+    const freshCsrf = await ensureCSRFToken(true);
+    if (freshCsrf) {
+      headers["X-CSRF-Token"] = freshCsrf;
+      res = await fetch(`${API_BASE}${path}`, {
+        ...rest,
+        method,
+        headers,
+        credentials: "include",
+      });
+    }
+  }
 
   if (res.status === 401 && !skipRefresh && !path.includes("/auth/refresh")) {
     const refreshed = await refreshSession(isAdmin);

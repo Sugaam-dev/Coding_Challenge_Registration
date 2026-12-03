@@ -7,6 +7,7 @@ import { Footer } from "@/components/layout/Footer";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch, getApiBaseUrl } from "@/lib/api";
 import { OtpAuthInline } from "@/features/registration/OtpAuthInline";
+import { DashboardSubmissionsPanel } from "@/components/dashboard/DashboardSubmissionsPanel";
 import { FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
 import { EventConfig, Registration } from "@/types";
 import {
@@ -32,13 +33,17 @@ export default function ParticipantDashboardPage() {
     fetchCurrentEvent().then((d) => setEvent(d.event));
   }, []);
 
-  useEffect(() => {
+  const loadRegistrations = () => {
     if (!user) return;
     setLoadingRegs(true);
     apiFetch<{ registrations: Registration[] }>("/registrations/me")
       .then((res) => setRegistrations(res.registrations || []))
       .catch(() => setRegistrations([]))
       .finally(() => setLoadingRegs(false));
+  };
+
+  useEffect(() => {
+    loadRegistrations();
   }, [user]);
 
   const primaryReg = registrations[0] || null;
@@ -240,6 +245,8 @@ export default function ParticipantDashboardPage() {
                     </div>
                   </div>
                 </div>
+
+                <DashboardSubmissionsPanel reg={primaryReg} onRefresh={loadRegistrations} />
 
                 {/* Submission Roadmap Architecture (Upcoming Milestones) */}
                 <div className="glass-panel rounded-2xl p-6">

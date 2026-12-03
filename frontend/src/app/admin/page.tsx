@@ -7,17 +7,21 @@ import {
   AdminUser,
   AuditLogRecord,
   Challenge,
+  ChallengeCategory,
   ContactInquiry,
   EventConfig,
   NotificationRecord,
   Registration,
+  Submission,
 } from "@/types";
 import {
   AdminChallengesPanel,
   AdminInquiriesPanel,
   AdminOperationsPanel,
+  AdminSubmissionsPanel,
 } from "@/components/admin/AdminDynamicPanels";
 import {
+  Award,
   BarChart3,
   CheckCircle2,
   Download,
@@ -95,14 +99,18 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [tab, setTab] = useState<
-    "overview" | "registrations" | "payments" | "challenges" | "inquiries" | "operations" | "config"
+    "overview" | "registrations" | "payments" | "challenges" | "submissions" | "inquiries" | "operations" | "config"
   >("overview");
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [regs, setRegs] = useState<RegSummary[]>([]);
+  const [regPage, setRegPage] = useState(1);
   const [selectedReg, setSelectedReg] = useState<Registration | null>(null);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [payPage, setPayPage] = useState(1);
   const [eventCfg, setEventCfg] = useState<EventConfig | null>(null);
   const [challenges, setChallenges] = useState<Challenge[]>([]);
+  const [categories, setCategories] = useState<ChallengeCategory[]>([]);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
@@ -117,13 +125,15 @@ export default function AdminDashboardPage() {
       .then((res) => {
         setAdmin(res.admin);
         loadOverview();
-        loadRegistrations();
+        loadRegistrations(1);
         loadEventConfig();
         loadChallenges();
+        loadCategories();
+        loadSubmissions();
         loadInquiries();
         loadOperations();
         if (res.admin.role === "super_admin" || res.admin.role === "finance_manager") {
-          loadPayments();
+          loadPayments(1);
         }
       })
       .catch(() => router.replace("/admin/login"));
@@ -135,21 +145,28 @@ export default function AdminDashboardPage() {
       .catch(() => {});
   };
 
-  const loadRegistrations = () => {
+  const loadRegistrations = (page = regPage) => {
     const params = new URLSearchParams();
+    params.set("page", String(page));
     if (filters.q) params.set("q", filters.q);
     if (filters.challenge) params.set("challenge", filters.challenge);
     if (filters.payment_status) params.set("payment_status", filters.payment_status);
     if (filters.type) params.set("type", filters.type);
 
     apiFetch<{ registrations: RegSummary[] }>(`/admin/registrations?${params.toString()}`, { isAdmin: true })
-      .then((r) => setRegs(r.registrations || []))
+      .then((r) => {
+        setRegs(r.registrations || []);
+        setRegPage(page);
+      })
       .catch(() => {});
   };
 
-  const loadPayments = () => {
-    apiFetch<{ payments: PaymentRow[] }>("/admin/payments", { isAdmin: true })
-      .then((r) => setPayments(r.payments || []))
+  const loadPayments = (page = payPage) => {
+    apiFetch<{ payments: PaymentRow[] }>(`/admin/payments?page=${page}`, { isAdmin: true })
+      .then((r) => {
+        setPayments(r.payments || []);
+        setPayPage(page);
+      })
       .catch(() => {});
   };
 
@@ -162,6 +179,18 @@ export default function AdminDashboardPage() {
   const loadChallenges = () => {
     apiFetch<{ challenges: Challenge[] }>("/admin/challenges", { isAdmin: true })
       .then((r) => setChallenges(r.challenges || []))
+      .catch(() => {});
+  };
+
+  const loadCategories = () => {
+    apiFetch<{ categories: ChallengeCategory[] }>("/admin/challenge-categories", { isAdmin: true })
+      .then((r) => setCategories(r.categories || []))
+      .catch(() => {});
+  };
+
+  const loadSubmissions = () => {
+    apiFetch<{ submissions: Submission[] }>("/admin/submissions", { isAdmin: true })
+      .then((r) => setSubmissions(r.submissions || []))
       .catch(() => {});
   };
 
@@ -275,6 +304,7 @@ export default function AdminDashboardPage() {
               { id: "registrations", label: "Registrations", icon: FileSpreadsheet, show: true },
               { id: "payments", label: "Payments", icon: Wallet, show: canFinance },
               { id: "challenges", label: "Challenges", icon: Layers, show: true },
+              { id: "submissions", label: "Submissions", icon: Award, show: true },
               { id: "inquiries", label: "Inquiries", icon: MessageSquare, show: true },
               { id: "operations", label: "Notifications & Logs", icon: Mail, show: true },
               { id: "config", label: "Event Config", icon: Settings, show: canConfig },
@@ -420,7 +450,7 @@ export default function AdminDashboardPage() {
                 <option value="CREATED">CREATED</option>
               </select>
               <button
-                onClick={loadRegistrations}
+                onClick={() => loadRegistrations(1)}
                 className="rounded-xl bg-[#4263FF] px-4 py-2 text-xs font-bold text-white"
               >
                 Apply Filters
@@ -486,6 +516,25 @@ export default function AdminDashboardPage() {
                 </tbody>
               </table>
             </div>
+            <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
+              <button
+                type="button"
+                disabled={payPage <= 1}
+                onClick={() => loadPayments(payPage - 1)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span>Page {payPage}</span>
+              <button
+                type="button"
+                disabled={payments.length < 25}
+                onClick={() => loadPayments(payPage + 1)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
 
             {selectedReg && (
               <div className="glass-panel rounded-2xl p-6">
@@ -510,6 +559,25 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
             )}
+            <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
+              <button
+                type="button"
+                disabled={regPage <= 1}
+                onClick={() => loadRegistrations(regPage - 1)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span>Page {regPage}</span>
+              <button
+                type="button"
+                disabled={regs.length < 25}
+                onClick={() => loadRegistrations(regPage + 1)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
 
@@ -552,6 +620,25 @@ export default function AdminDashboardPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
+              <button
+                type="button"
+                disabled={payPage <= 1}
+                onClick={() => loadPayments(payPage - 1)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span>Page {payPage}</span>
+              <button
+                type="button"
+                disabled={payments.length < 25}
+                onClick={() => loadPayments(payPage + 1)}
+                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Next
+              </button>
             </div>
 
             {reconcileOrder && (
@@ -601,8 +688,19 @@ export default function AdminDashboardPage() {
         {tab === "challenges" && (
           <AdminChallengesPanel
             challenges={challenges}
+            categories={categories}
             canEdit={canConfig}
             onRefresh={loadChallenges}
+            onRefreshCategories={loadCategories}
+          />
+        )}
+
+        {/* SUBMISSIONS & JUDGING TAB */}
+        {tab === "submissions" && (
+          <AdminSubmissionsPanel
+            submissions={submissions}
+            canReview={canConfig}
+            onRefresh={loadSubmissions}
           />
         )}
 
@@ -769,6 +867,8 @@ export default function AdminDashboardPage() {
                           label: "New Tier",
                           team_size: 3,
                           fee_inr: 1799,
+                          initial_fee_inr: 299,
+                          selection_fee_inr: 1500,
                           description: "3 Members",
                           is_active: true,
                           sort_order: (eventCfg.registration_tiers?.length || 0) + 1,
@@ -782,7 +882,7 @@ export default function AdminDashboardPage() {
                 </button>
               </div>
               {(eventCfg.registration_tiers || []).map((tier, idx) => (
-                <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-6">
+                <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-7">
                   <input
                     value={tier.code}
                     onChange={(e) => {
@@ -812,19 +912,37 @@ export default function AdminDashboardPage() {
                       next[idx] = { ...tier, team_size: Number(e.target.value) };
                       setEventCfg({ ...eventCfg, registration_tiers: next });
                     }}
-                    placeholder="Team Size"
+                    placeholder="Size"
                     className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
                   />
                   <input
                     type="number"
                     min={0}
-                    value={tier.fee_inr}
+                    title="Initial Upfront Fee (INR)"
+                    value={tier.initial_fee_inr ?? tier.fee_inr}
                     onChange={(e) => {
+                      const initFee = Number(e.target.value);
+                      const selFee = tier.selection_fee_inr ?? 0;
                       const next = [...(eventCfg.registration_tiers || [])];
-                      next[idx] = { ...tier, fee_inr: Number(e.target.value) };
+                      next[idx] = { ...tier, initial_fee_inr: initFee, fee_inr: initFee + selFee };
                       setEventCfg({ ...eventCfg, registration_tiers: next });
                     }}
-                    placeholder="Fee (INR)"
+                    placeholder="Initial ₹"
+                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    title="Remaining Fee After Selection (INR)"
+                    value={tier.selection_fee_inr ?? 0}
+                    onChange={(e) => {
+                      const selFee = Number(e.target.value);
+                      const initFee = tier.initial_fee_inr ?? tier.fee_inr;
+                      const next = [...(eventCfg.registration_tiers || [])];
+                      next[idx] = { ...tier, selection_fee_inr: selFee, fee_inr: initFee + selFee };
+                      setEventCfg({ ...eventCfg, registration_tiers: next });
+                    }}
+                    placeholder="Selection ₹"
                     className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
                   />
                   <input

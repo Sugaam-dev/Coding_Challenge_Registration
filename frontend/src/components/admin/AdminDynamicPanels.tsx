@@ -5,18 +5,23 @@ import { apiFetch } from "@/lib/api";
 import {
   AuditLogRecord,
   Challenge,
+  ChallengeCategory,
   ContactInquiry,
   NotificationRecord,
+  Submission,
 } from "@/types";
-import { CheckCircle2, Mail, MessageSquare, Plus, Shield, Trash2 } from "lucide-react";
+import { Award, CheckCircle2, Mail, MessageSquare, Plus, Shield, Trash2 } from "lucide-react";
 
 interface ChallengesPanelProps {
   challenges: Challenge[];
+  categories: ChallengeCategory[];
   canEdit: boolean;
   onRefresh: () => void;
+  onRefreshCategories: () => void;
 }
 
 const EMPTY_CHALLENGE = {
+  category_id: "",
   slug: "",
   code: "",
   sector: "",
@@ -32,16 +37,23 @@ const EMPTY_CHALLENGE = {
   deliverables_text: "",
 };
 
-export function AdminChallengesPanel({ challenges, canEdit, onRefresh }: ChallengesPanelProps) {
+export function AdminChallengesPanel({
+  challenges,
+  categories,
+  canEdit,
+  onRefresh,
+  onRefreshCategories,
+}: ChallengesPanelProps) {
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(EMPTY_CHALLENGE);
+  const [catForm, setCatForm] = useState({ name: "", slug: "", accent_color: "#00D4FF" });
   const [msg, setMsg] = useState<string | null>(null);
 
   const startCreate = () => {
     setEditingSlug(null);
     setCreating(true);
-    setForm({ ...EMPTY_CHALLENGE, sort_order: challenges.length + 1 });
+    setForm({ ...EMPTY_CHALLENGE, sort_order: challenges.length + 1, category_id: categories[0]?.id || "" });
     setMsg(null);
   };
 
@@ -49,6 +61,7 @@ export function AdminChallengesPanel({ challenges, canEdit, onRefresh }: Challen
     setCreating(false);
     setEditingSlug(ch.slug);
     setForm({
+      category_id: ch.category_id || "",
       slug: ch.slug,
       code: ch.code,
       sector: ch.sector,
@@ -66,6 +79,33 @@ export function AdminChallengesPanel({ challenges, canEdit, onRefresh }: Challen
     setMsg(null);
   };
 
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await apiFetch("/admin/challenge-categories", {
+        method: "POST",
+        isAdmin: true,
+        body: JSON.stringify(catForm),
+      });
+      setCatForm({ name: "", slug: "", accent_color: "#00D4FF" });
+      setMsg("Category created.");
+      onRefreshCategories();
+    } catch (err) {
+      setMsg((err as Error).message || "Failed to create category.");
+    }
+  };
+
+  const handleDeleteCategory = async (slug: string) => {
+    try {
+      await apiFetch(`/admin/challenge-categories/${slug}`, { method: "DELETE", isAdmin: true });
+      setMsg("Category deleted.");
+      onRefreshCategories();
+    } catch (err) {
+      setMsg((err as Error).message || "Failed to delete category.");
+    }
+  };
+
   const splitLines = (v: string) =>
     v
       .split("\n")
@@ -76,6 +116,7 @@ export function AdminChallengesPanel({ challenges, canEdit, onRefresh }: Challen
     e.preventDefault();
     setMsg(null);
     const payload = {
+      category_id: form.category_id || null,
       slug: form.slug,
       code: form.code,
       sector: form.sector,
@@ -153,11 +194,87 @@ export function AdminChallengesPanel({ challenges, canEdit, onRefresh }: Challen
         </div>
       )}
 
+      {/* Challenge Categories Manager */}
+      <div className="glass-panel rounded-2xl p-5 space-y-4 text-xs">
+        <h3 className="text-sm font-bold text-white">Challenge Categories ({categories.length})</h3>
+        <div className="flex flex-wrap gap-2">
+          {categories.map((cat) => (
+            <span
+              key={cat.id}
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#080D1B] px-3 py-1"
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: cat.accent_color }} />
+              <span className="font-semibold text-white">{cat.name}</span>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCategory(cat.slug)}
+                  className="text-rose-300 hover:text-rose-200"
+                  title="Delete category"
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+        {canEdit && (
+          <form onSubmit={handleCreateCategory} className="flex flex-wrap gap-2">
+            <input
+              required
+              placeholder="Category Name (e.g. Clean Energy)"
+              value={catForm.name}
+              onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
+              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
+            />
+            <input
+              placeholder="Slug (optional)"
+              value={catForm.slug}
+              onChange={(e) => setCatForm({ ...catForm, slug: e.target.value })}
+              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
+            />
+            <input
+              placeholder="#00D4FF"
+              value={catForm.accent_color}
+              onChange={(e) => setCatForm({ ...catForm, accent_color: e.target.value })}
+              className="w-24 rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
+            />
+            <button type="submit" className="rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-[#00D4FF]">
+              + Add Category
+            </button>
+          </form>
+        )}
+      </div>
+
       {(creating || editingSlug) && canEdit && (
         <form onSubmit={handleSubmit} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
           <h3 className="text-sm font-bold text-white">
             {creating ? "Create New Challenge" : `Edit Challenge: ${editingSlug}`}
           </h3>
+          {categories.length > 0 && (
+            <div>
+              <label className="text-[#AAB4C8]">Category</label>
+              <select
+                value={form.category_id}
+                onChange={(e) => {
+                  const cat = categories.find((c) => c.id === e.target.value);
+                  setForm({
+                    ...form,
+                    category_id: e.target.value,
+                    sector: cat ? cat.name.toUpperCase() : form.sector,
+                  });
+                }}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              >
+                <option value="">-- Select Category --</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-4">
             <div>
               <label className="text-[#AAB4C8]">Slug *</label>
@@ -578,6 +695,144 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface SubmissionsPanelProps {
+  submissions: Submission[];
+  canReview: boolean;
+  onRefresh: () => void;
+}
+
+export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: SubmissionsPanelProps) {
+  const [roundFilter, setRoundFilter] = useState<string>("");
+  const [scores, setScores] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const visible = roundFilter
+    ? submissions.filter((s) => String(s.round_number) === roundFilter)
+    : submissions;
+
+  const review = async (id: string, status: string) => {
+    const rawScore = scores[id];
+    const score = rawScore !== undefined && rawScore !== "" ? Number(rawScore) : null;
+    await apiFetch(`/admin/submissions/${id}/review`, {
+      method: "PATCH",
+      isAdmin: true,
+      body: JSON.stringify({
+        review_status: status,
+        score,
+        reviewer_notes: notes[id] || "",
+      }),
+    });
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Award className="h-4 w-4 text-[#00D4FF]" />
+          <h2 className="text-lg font-bold text-white">Submissions & Shortlisting ({visible.length})</h2>
+        </div>
+        <select
+          value={roundFilter}
+          onChange={(e) => setRoundFilter(e.target.value)}
+          className="rounded-xl border border-white/15 bg-[#0E162B] px-3 py-1.5 text-xs text-white"
+        >
+          <option value="">All Rounds</option>
+          <option value="1">Round 1 (Pitch)</option>
+          <option value="2">Round 2 (Prototype)</option>
+        </select>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="glass-panel rounded-2xl p-6 text-center text-xs text-[#AAB4C8]">
+          No submissions yet.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visible.map((sub) => (
+            <div key={sub.id} className="glass-panel rounded-2xl p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
+                    ROUND {sub.round_number} • {sub.challenge_sector}
+                  </span>
+                  <h3 className="mt-1.5 text-sm font-bold text-white">{sub.title}</h3>
+                  <p className="text-[#AAB4C8]">
+                    {sub.registration_code} • {sub.team_name || sub.team_leader_email}
+                  </p>
+                </div>
+                <span className="rounded-full bg-white/10 px-3 py-1 font-semibold text-[#00D4FF]">
+                  {sub.review_status}{sub.score != null ? ` • ${sub.score}/100` : ""}
+                </span>
+              </div>
+
+              <p className="rounded-xl bg-[#080D1B] p-3 text-[#DCE3F2]">{sub.summary}</p>
+
+              <div className="flex flex-wrap gap-3">
+                {sub.pitch_url && (
+                  <a href={sub.pitch_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                    Pitch Document
+                  </a>
+                )}
+                {sub.repo_url && (
+                  <a href={sub.repo_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                    GitHub Repo
+                  </a>
+                )}
+                {sub.demo_video_url && (
+                  <a href={sub.demo_video_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                    Demo Video
+                  </a>
+                )}
+                {sub.live_url && (
+                  <a href={sub.live_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                    Live URL
+                  </a>
+                )}
+              </div>
+
+              {canReview && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    placeholder="Score (0-100)"
+                    value={scores[sub.id] ?? (sub.score ?? "")}
+                    onChange={(e) => setScores({ ...scores, [sub.id]: e.target.value })}
+                    className="w-28 rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Reviewer notes"
+                    value={notes[sub.id] ?? sub.reviewer_notes ?? ""}
+                    onChange={(e) => setNotes({ ...notes, [sub.id]: e.target.value })}
+                    className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
+                  />
+                  {["SHORTLISTED", "WAITLISTED", "NOT_SELECTED", "FINALIST", "WINNER"].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => review(sub.id, st)}
+                      className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                        sub.review_status === st
+                          ? "bg-[#00D4FF] text-[#080D1B]"
+                          : "border border-white/15 text-[#AAB4C8] hover:text-white"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

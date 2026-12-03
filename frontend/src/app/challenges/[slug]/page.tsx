@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { ChallengeIcon } from "@/components/challenges/ChallengeIcon";
 import { LiveDemoSimulator } from "@/components/challenges/LiveDemoSimulator";
 import {
   FALLBACK_CHALLENGES,
@@ -52,16 +51,16 @@ export default function ChallengeDetailPage() {
           <ArrowLeft className="h-3.5 w-3.5" /> All Challenges
         </Link>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="mt-6 flex flex-wrap items-center gap-3">
           <span
-            className="rounded-full px-3.5 py-1 text-xs font-bold tracking-wider"
+            className="rounded-full px-3.5 py-1 text-xs font-bold uppercase tracking-wider"
             style={{ backgroundColor: `${challenge.accent_color}22`, color: challenge.accent_color }}
           >
-            {challenge.code} — {challenge.sector}
+            {challenge.category_name || challenge.sector}
           </span>
-          <div className="rounded-xl border border-white/10 p-3" style={{ color: challenge.accent_color }}>
-            <ChallengeIcon slug={challenge.slug} className="h-7 w-7" />
-          </div>
+          <span className="rounded-md border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs font-semibold text-[#AAB4C8]">
+            {challenge.code}
+          </span>
         </div>
 
         <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-5xl">

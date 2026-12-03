@@ -1,5 +1,5 @@
 import React from "react";
-import { Pill, Droplets, BookOpen, ShieldAlert } from "lucide-react";
+import { Pill, Droplets, BookOpen, ShieldAlert, Code2 } from "lucide-react";
 
 export function ChallengeIcon({ slug, className = "h-6 w-6" }: { slug: string; className?: string }) {
   switch (slug) {
@@ -12,6 +12,6 @@ export function ChallengeIcon({ slug, className = "h-6 w-6" }: { slug: string; c
     case "fraud":
       return <ShieldAlert className={className} />;
     default:
-      return <Pill className={className} />;
+      return <Code2 className={className} />;
   }
 }

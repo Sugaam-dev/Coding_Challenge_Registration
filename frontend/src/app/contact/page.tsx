@@ -82,6 +82,7 @@ export default function ContactPage() {
                 <label className="block text-xs font-medium text-[#AAB4C8]">Your Name</label>
                 <input
                   required
+                  maxLength={150}
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
@@ -102,6 +103,7 @@ export default function ContactPage() {
               <label className="block text-xs font-medium text-[#AAB4C8]">Subject</label>
               <input
                 required
+                maxLength={200}
                 value={form.subject}
                 onChange={(e) => setForm({ ...form, subject: e.target.value })}
                 className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
@@ -112,6 +114,7 @@ export default function ContactPage() {
               <textarea
                 rows={4}
                 required
+                maxLength={5000}
                 value={form.message}
                 onChange={(e) => setForm({ ...form, message: e.target.value })}
                 className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"

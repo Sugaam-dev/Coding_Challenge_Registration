@@ -1,7 +1,10 @@
 "use client";
 
 import React from "react";
+import PhoneInput from "react-phone-number-input";
+import "react-phone-number-input/style.css";
 import { DESIGN_TOKENS } from "@/lib/tokens";
+import { CommaListInput } from "@/components/ui/CommaListInput";
 import { Participant, ParticipantCategory } from "@/types";
 import { CATEGORY_LABELS } from "./validation";
 
@@ -62,12 +65,19 @@ export function ParticipantFormFields({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls}>Mobile Number *</label>
-          <input
-            type="tel"
-            value={value.phone}
-            onChange={(e) => update("phone", e.target.value)}
-            placeholder="+91 9876543210"
-            className={inputCls}
+          <PhoneInput
+            defaultCountry="IN"
+            international
+            countryCallingCodeEditable={false}
+            limitMaxLength
+            numberInputProps={{ maxLength: 18 }}
+            value={value.phone || undefined}
+            onChange={(val) => {
+              if (val && val.replace(/\D/g, "").length > 15) return;
+              update("phone", val || "");
+            }}
+            placeholder="+91 98765 43210"
+            className="pmrg-phone-input mt-1.5"
           />
           {errMsg("phone")}
         </div>
@@ -363,18 +373,9 @@ export function ParticipantFormFields({
             </div>
             <div>
               <label className={labelCls}>Primary Technical Skills (comma-separated) *</label>
-              <input
-                type="text"
-                value={(value.primary_skills || []).join(", ")}
-                onChange={(e) =>
-                  update(
-                    "primary_skills",
-                    e.target.value
-                      .split(",")
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  )
-                }
+              <CommaListInput
+                value={value.primary_skills || []}
+                onChange={(skills) => update("primary_skills", skills)}
                 placeholder="Go, TypeScript, PostgreSQL"
                 className={inputCls}
               />

@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api";
-import { Challenge, EventConfig, RegistrationTier, TimelineStage } from "@/types";
+import { Challenge, ChallengeCategory, EventConfig, RegistrationTier, TimelineStage } from "@/types";
 
 export const FALLBACK_EVENT: EventConfig = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -264,13 +264,21 @@ export const FALLBACK_CHALLENGES: Challenge[] = [
   },
 ];
 
-export async function fetchCurrentEvent(): Promise<{ event: EventConfig; challenges: Challenge[] }> {
+export async function fetchCurrentEvent(): Promise<{
+  event: EventConfig;
+  challenges: Challenge[];
+  categories?: ChallengeCategory[];
+}> {
   try {
-    return await apiFetch<{ event: EventConfig; challenges: Challenge[] }>("/events/current", {
+    return await apiFetch<{
+      event: EventConfig;
+      challenges: Challenge[];
+      categories?: ChallengeCategory[];
+    }>("/events/current", {
       skipRefresh: true,
     });
   } catch {
-    return { event: FALLBACK_EVENT, challenges: FALLBACK_CHALLENGES };
+    return { event: FALLBACK_EVENT, challenges: FALLBACK_CHALLENGES, categories: [] };
   }
 }
 

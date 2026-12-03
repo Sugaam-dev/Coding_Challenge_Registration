@@ -71,3 +71,44 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Dark-theme styling for react-phone-number-input */
+.pmrg-phone-input.PhoneInput {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background-color: #080d1b;
+  padding: 0.625rem 0.875rem;
+  color: #ffffff;
+  font-size: 0.875rem;
+  transition: border-color 0.15s ease;
+}
+
+.pmrg-phone-input.PhoneInput:focus-within {
+  border-color: #00d4ff;
+}
+
+.pmrg-phone-input .PhoneInputCountry {
+  margin-right: 0.25rem;
+}
+
+.pmrg-phone-input .PhoneInputCountrySelect {
+  background-color: #0e162b;
+  color: #ffffff;
+}
+
+.pmrg-phone-input .PhoneInputInput {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: #ffffff;
+  outline: none;
+  border: none;
+}
+
+.pmrg-phone-input .PhoneInputInput::placeholder {
+  color: #6b7280;
+}
