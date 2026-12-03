@@ -121,7 +121,10 @@ export default function ChallengeDetailPage() {
               ))}
             </ol>
             <div className="mt-5">
-              <LiveDemoSimulator slug={challenge.slug} />
+              <LiveDemoSimulator
+                scenario={challenge.live_demo_scenario}
+                accentColor={challenge.accent_color}
+              />
             </div>
           </section>
 
