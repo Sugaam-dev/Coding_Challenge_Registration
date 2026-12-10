@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { calcGSTPreview } from "@/services/eventService";
 import {
   AdminUser,
   AuditLogRecord,
@@ -24,9 +25,11 @@ import {
   Award,
   BarChart3,
   CheckCircle2,
+  Clock,
   Download,
   FileSpreadsheet,
   Layers,
+  Lock,
   LogOut,
   Mail,
   MessageSquare,
@@ -35,13 +38,24 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  Unlock,
   Wallet,
+  X,
 } from "lucide-react";
 
 interface OverviewData {
   total_registrations: number;
   confirmed_registrations: number;
   pending_registrations: number;
+  under_review_count: number;
+  payment_eligible_count: number;
+  payment_expired_count: number;
+  waitlisted_count: number;
+  rejected_count: number;
+  willing_yes_count: number;
+  willing_no_count: number;
+  willing_pending_count: number;
+  projected_initial_revenue_inr: number;
   failed_payments: number;
   solo_registrations: number;
   team2_registrations: number;
@@ -70,6 +84,7 @@ interface OverviewData {
 interface RegSummary {
   id: string;
   registration_code: string;
+  challenge_slug: string;
   challenge_sector: string;
   registration_type: string;
   team_size: number;
@@ -78,8 +93,21 @@ interface RegSummary {
   leader_name: string;
   leader_state: string;
   total_amount: number;
+  gst_rate_percent?: number;
+  initial_base_fee_inr?: number;
+  initial_gst_inr?: number;
+  initial_fee_inr: number;
+  selection_fee_inr: number;
   registration_status: string;
   payment_status: string;
+  intent_score: number;
+  payment_readiness: string;
+  fee_commitment_accepted: boolean;
+  willing_to_pay: string;
+  willingness_note: string;
+  willingness_requested_at?: string | null;
+  payment_unlocked: boolean;
+  payment_due_at?: string | null;
   created_at: string;
 }
 
@@ -115,7 +143,32 @@ export default function AdminDashboardPage() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
 
-  const [filters, setFilters] = useState({ q: "", challenge: "", payment_status: "", type: "" });
+  const [filters, setFilters] = useState({
+    q: "",
+    challenge: "",
+    payment_status: "",
+    type: "",
+    registration_status: "",
+    willing_to_pay: "",
+    sort: "",
+  });
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [gateMsg, setGateMsg] = useState<string | null>(null);
+  const [deadlineModal, setDeadlineModal] = useState<{
+    mode: "single" | "bulk";
+    regId?: string;
+    regCode?: string;
+    action: "enable_payment" | "extend_deadline";
+    count?: number;
+  } | null>(null);
+  const [deadlinePreset, setDeadlinePreset] = useState<"24h" | "48h" | "72h" | "7d" | "custom">("72h");
+  const [deadlineCustom, setDeadlineCustom] = useState(() => {
+    const d = new Date(Date.now() + 72 * 3600 * 1000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  const [deadlineNote, setDeadlineNote] = useState("");
+  const [deadlineSendEmail, setDeadlineSendEmail] = useState(true);
   const [reconcileOrder, setReconcileOrder] = useState<string | null>(null);
   const [reconcileForm, setReconcileForm] = useState({ status: "SUCCESS", transaction_id: "", evidence_note: "" });
   const [configMsg, setConfigMsg] = useState<string | null>(null);
@@ -139,21 +192,50 @@ export default function AdminDashboardPage() {
       .catch(() => router.replace("/admin/login"));
   }, [router]);
 
+  // Live background sync so Admin sees new registrations, payments, and submissions without manual refresh.
+  useEffect(() => {
+    if (!admin) return;
+    const refreshLive = () => {
+      if (document.visibilityState !== "visible") return;
+      loadOverview();
+      loadRegistrations();
+      loadSubmissions();
+      loadInquiries();
+      if (admin.role === "super_admin" || admin.role === "finance_manager") {
+        loadPayments();
+      }
+    };
+    const timer = setInterval(refreshLive, 15000);
+    window.addEventListener("focus", refreshLive);
+    document.addEventListener("visibilitychange", refreshLive);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshLive);
+      document.removeEventListener("visibilitychange", refreshLive);
+    };
+  }, [admin?.id]);
+
   const loadOverview = () => {
     apiFetch<{ overview: OverviewData }>("/admin/overview", { isAdmin: true })
       .then((r) => setOverview(r.overview))
       .catch(() => {});
   };
 
-  const loadRegistrations = (page = regPage) => {
+  const buildFilterQuery = (page?: number) => {
     const params = new URLSearchParams();
-    params.set("page", String(page));
+    if (page !== undefined) params.set("page", String(page));
     if (filters.q) params.set("q", filters.q);
     if (filters.challenge) params.set("challenge", filters.challenge);
     if (filters.payment_status) params.set("payment_status", filters.payment_status);
     if (filters.type) params.set("type", filters.type);
+    if (filters.registration_status) params.set("registration_status", filters.registration_status);
+    if (filters.willing_to_pay) params.set("willing_to_pay", filters.willing_to_pay);
+    if (filters.sort) params.set("sort", filters.sort);
+    return params.toString();
+  };
 
-    apiFetch<{ registrations: RegSummary[] }>(`/admin/registrations?${params.toString()}`, { isAdmin: true })
+  const loadRegistrations = (page = regPage) => {
+    apiFetch<{ registrations: RegSummary[] }>(`/admin/registrations?${buildFilterQuery(page)}`, { isAdmin: true })
       .then((r) => {
         setRegs(r.registrations || []);
         setRegPage(page);
@@ -237,6 +319,7 @@ export default function AdminDashboardPage() {
           tagline: eventCfg.tagline,
           description: eventCfg.description,
           is_registration_open: eventCfg.is_registration_open,
+          payment_approval_required: eventCfg.payment_approval_required ?? true,
           registration_capacity: eventCfg.registration_capacity ? Number(eventCfg.registration_capacity) : null,
           event_start_date: eventCfg.event_start_date || "",
           registration_deadline: eventCfg.registration_deadline || "",
@@ -245,6 +328,7 @@ export default function AdminDashboardPage() {
           solo_fee_inr: Number(eventCfg.solo_fee_inr),
           team2_fee_inr: Number(eventCfg.team2_fee_inr),
           team4_fee_inr: Number(eventCfg.team4_fee_inr),
+          gst_rate_percent: Number(eventCfg.gst_rate_percent ?? 18),
           registration_tiers: eventCfg.registration_tiers || [],
           timeline: eventCfg.timeline || [],
           prize_pool_total_inr: Number(eventCfg.prize_pool_total_inr),
@@ -275,6 +359,7 @@ export default function AdminDashboardPage() {
         method: "PUT",
         isAdmin: true,
         body: JSON.stringify({
+          gst_rate_percent: Number(eventCfg.gst_rate_percent ?? 18),
           registration_tiers: eventCfg.registration_tiers || [],
         }),
       });
@@ -338,7 +423,142 @@ export default function AdminDashboardPage() {
 
   const canFinance = admin.role === "super_admin" || admin.role === "finance_manager";
   const canConfig = admin.role === "super_admin" || admin.role === "event_manager";
+  const canGatePayment = admin.role === "super_admin" || admin.role === "event_manager" || admin.role === "finance_manager";
   const fmt = (n: number) => new Intl.NumberFormat("en-IN").format(n);
+
+  const MAX_BULK_BATCH = 100;
+  const toggleSelectReg = (id: string) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= MAX_BULK_BATCH) {
+        setGateMsg(`Batch selection limit is ${MAX_BULK_BATCH} registrations at a time to protect email quotas.`);
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const toggleSelectAllPage = () => {
+    const pageIds = regs.map((r) => r.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => {
+        const merged = Array.from(new Set([...prev, ...pageIds]));
+        if (merged.length > MAX_BULK_BATCH) {
+          setGateMsg(`Batch cap is ${MAX_BULK_BATCH} registrations per action; capped selection at ${MAX_BULK_BATCH}.`);
+          return merged.slice(0, MAX_BULK_BATCH);
+        }
+        return merged;
+      });
+    }
+  };
+
+  const runSingleGateAction = async (
+    regId: string,
+    payload: {
+      action: "enable_payment" | "extend_deadline" | "request_willingness" | "revoke_payment" | "waitlist" | "reject";
+      payment_due_at?: string;
+      due_in_hours?: number;
+      note?: string;
+      send_email?: boolean;
+    }
+  ) => {
+    setGateBusy(true);
+    setGateMsg(null);
+    try {
+      const res = await apiFetch<{ registration: Registration }>(`/admin/registrations/${regId}/payment-access`, {
+        method: "POST",
+        isAdmin: true,
+        body: JSON.stringify(payload),
+      });
+      setGateMsg(`Updated ${res.registration.registration_code} → ${res.registration.registration_status}`);
+      if (selectedReg?.id === regId) {
+        setSelectedReg(res.registration);
+      }
+      loadOverview();
+      loadRegistrations();
+      loadOperations();
+    } catch (err) {
+      setGateMsg((err as Error).message || "Unable to update payment access.");
+    } finally {
+      setGateBusy(false);
+    }
+  };
+
+  const runBulkGateAction = async (payload: {
+    action: "enable_payment" | "extend_deadline" | "request_willingness" | "revoke_payment" | "waitlist" | "reject";
+    payment_due_at?: string;
+    due_in_hours?: number;
+    note?: string;
+    send_email?: boolean;
+  }) => {
+    if (selectedIds.length === 0) return;
+    setGateBusy(true);
+    setGateMsg(null);
+    try {
+      const res = await apiFetch<{
+        result: { succeeded: string[]; skipped: { id: string; reason: string }[]; emails_queued?: number };
+      }>(`/admin/registrations/bulk-payment-access`, {
+        method: "POST",
+        isAdmin: true,
+        body: JSON.stringify({
+          registration_ids: selectedIds,
+          ...payload,
+        }),
+      });
+      const okCount = res.result.succeeded.length;
+      const skipCount = res.result.skipped.length;
+      const emailCount = res.result.emails_queued ?? 0;
+      setGateMsg(
+        `Bulk ${payload.action.replaceAll("_", " ")}: ${okCount} updated${skipCount > 0 ? `, ${skipCount} skipped` : ""}${emailCount > 0 ? ` • ${emailCount} email(s) queued safely` : ""}.`
+      );
+      setSelectedIds([]);
+      loadOverview();
+      loadRegistrations();
+      loadOperations();
+    } catch (err) {
+      setGateMsg((err as Error).message || "Bulk operation failed.");
+    } finally {
+      setGateBusy(false);
+    }
+  };
+
+  const handleConfirmDeadlineModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deadlineModal) return;
+    const payload: {
+      action: "enable_payment" | "extend_deadline";
+      due_in_hours?: number;
+      payment_due_at?: string;
+      note?: string;
+      send_email?: boolean;
+    } = {
+      action: deadlineModal.action,
+      note: deadlineNote.trim() || undefined,
+      send_email: deadlineSendEmail,
+    };
+    if (deadlinePreset === "24h") payload.due_in_hours = 24;
+    else if (deadlinePreset === "48h") payload.due_in_hours = 48;
+    else if (deadlinePreset === "72h") payload.due_in_hours = 72;
+    else if (deadlinePreset === "7d") payload.due_in_hours = 168;
+    else {
+      if (!deadlineCustom) {
+        setGateMsg("Please select a custom deadline date and time.");
+        return;
+      }
+      payload.payment_due_at = new Date(deadlineCustom).toISOString();
+    }
+
+    if (deadlineModal.mode === "single" && deadlineModal.regId) {
+      await runSingleGateAction(deadlineModal.regId, payload);
+    } else if (deadlineModal.mode === "bulk") {
+      await runBulkGateAction(payload);
+    }
+    setDeadlineModal(null);
+    setDeadlineNote("");
+  };
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">
@@ -347,7 +567,7 @@ export default function AdminDashboardPage() {
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-6 w-6 text-[#00D4FF]" />
             <div>
-              <h1 className="text-base font-bold text-white">PMRG Code for Society — Admin Console</h1>
+              <h1 className="text-base font-bold text-white">All-India Innovation Code Challenge — Admin Console</h1>
               <p className="text-xs text-[#AAB4C8]">
                 {admin.full_name} ({admin.email}) • Role: <strong className="text-[#00D4FF]">{admin.role}</strong>
               </p>
@@ -408,6 +628,48 @@ export default function AdminDashboardPage() {
                   <p className="mt-2 text-2xl font-extrabold text-white">{kpi.val}</p>
                 </div>
               ))}
+            </div>
+
+            {/* Demand & Willingness Forecast Strip */}
+            <div className="glass-panel rounded-2xl border border-[#00D4FF]/25 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-[#00D4FF]">
+                  Payment Gate & Pre-Activation Revenue Forecast
+                </h2>
+                <span className="text-[11px] text-[#AAB4C8]">
+                  Helps decide when & whom to unlock for payment
+                </span>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Willing to Pay (YES)</p>
+                  <p className="mt-1.5 text-2xl font-extrabold text-emerald-300">{overview.willing_yes_count ?? 0}</p>
+                  <p className="mt-1 text-[11px] text-[#AAB4C8]">
+                    {overview.willing_no_count ?? 0} declined • {overview.willing_pending_count ?? 0} pending
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Projected Unpaid Initial Revenue</p>
+                  <p className="mt-1.5 text-2xl font-extrabold text-[#00D4FF]">
+                    ₹{fmt(overview.projected_initial_revenue_inr ?? 0)}
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#AAB4C8]">From Willing-YES teams before unlock</p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Under Review Queue</p>
+                  <p className="mt-1.5 text-2xl font-extrabold text-amber-300">{overview.under_review_count ?? 0}</p>
+                  <p className="mt-1 text-[11px] text-[#AAB4C8]">
+                    {overview.waitlisted_count ?? 0} waitlisted • {overview.rejected_count ?? 0} rejected
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
+                  <p className="text-xs text-[#AAB4C8]">Unlocked vs Expired Windows</p>
+                  <p className="mt-1.5 text-2xl font-extrabold text-white">
+                    {overview.payment_eligible_count ?? 0} / {overview.payment_expired_count ?? 0}
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#AAB4C8]">Active eligible vs expired slots</p>
+                </div>
+              </div>
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
@@ -480,10 +742,11 @@ export default function AdminDashboardPage() {
                 className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-xs text-white"
               >
                 <option value="">All Challenges</option>
-                <option value="medicine">Medicine</option>
-                <option value="water">Water</option>
-                <option value="reading">Reading</option>
-                <option value="fraud">Fraud</option>
+                {challenges.map((ch) => (
+                  <option key={ch.slug} value={ch.slug}>
+                    {ch.sector} — {ch.code}
+                  </option>
+                ))}
               </select>
               <select
                 value={filters.type}
@@ -496,6 +759,29 @@ export default function AdminDashboardPage() {
                 <option value="team_4">Team of 4</option>
               </select>
               <select
+                value={filters.registration_status}
+                onChange={(e) => setFilters({ ...filters, registration_status: e.target.value })}
+                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-xs text-white"
+              >
+                <option value="">All Reg Status</option>
+                <option value="UNDER_REVIEW">UNDER REVIEW</option>
+                <option value="PAYMENT_ELIGIBLE">PAYMENT ELIGIBLE</option>
+                <option value="CONFIRMED">CONFIRMED</option>
+                <option value="WAITLISTED">WAITLISTED</option>
+                <option value="PAYMENT_EXPIRED">PAYMENT EXPIRED</option>
+                <option value="REJECTED">REJECTED</option>
+              </select>
+              <select
+                value={filters.willing_to_pay}
+                onChange={(e) => setFilters({ ...filters, willing_to_pay: e.target.value })}
+                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-xs text-white"
+              >
+                <option value="">All Seat Priority</option>
+                <option value="YES">Priority: CONFIRMED</option>
+                <option value="PENDING">Priority: PENDING</option>
+                <option value="NO">Priority: SKIPPED</option>
+              </select>
+              <select
                 value={filters.payment_status}
                 onChange={(e) => setFilters({ ...filters, payment_status: e.target.value })}
                 className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-xs text-white"
@@ -506,6 +792,15 @@ export default function AdminDashboardPage() {
                 <option value="FAILED">FAILED</option>
                 <option value="CREATED">CREATED</option>
               </select>
+              <select
+                value={filters.sort}
+                onChange={(e) => setFilters({ ...filters, sort: e.target.value })}
+                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-xs text-white"
+              >
+                <option value="">Sort: Newest</option>
+                <option value="intent_score_desc">Sort: Intent Score ↓</option>
+                <option value="willingness">Sort: Ready & Intent</option>
+              </select>
               <button
                 onClick={() => loadRegistrations(1)}
                 className="rounded-xl bg-[#4263FF] px-4 py-2 text-xs font-bold text-white"
@@ -513,59 +808,218 @@ export default function AdminDashboardPage() {
                 Apply Filters
               </button>
               <a
-                href={`${getApiBaseUrl()}/admin/registrations/export`}
+                href={`${getApiBaseUrl()}/admin/registrations/export?${buildFilterQuery()}`}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-4 py-2 text-xs font-bold text-[#00D4FF]"
               >
                 <Download className="h-3.5 w-3.5" /> Export CSV
               </a>
             </div>
 
+            {gateMsg && (
+              <div className="flex items-center justify-between rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-4 py-3 text-xs text-[#D8E2F8]">
+                <span>{gateMsg}</span>
+                <button type="button" onClick={() => setGateMsg(null)} className="text-[#AAB4C8] hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Sticky Bulk Payment Gate Action Bar */}
+            {canGatePayment && selectedIds.length > 0 && (
+              <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00D4FF]/50 bg-[#0B142A] px-5 py-3.5">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="rounded-full bg-[#00D4FF] px-2.5 py-0.5 font-extrabold text-[#080D1B]">
+                    {selectedIds.length} / {MAX_BULK_BATCH}
+                  </span>
+                  <span className="font-semibold text-white">registration(s) selected (batch limit: {MAX_BULK_BATCH})</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={gateBusy}
+                    onClick={() =>
+                      setDeadlineModal({
+                        mode: "bulk",
+                        action: "enable_payment",
+                        count: selectedIds.length,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-3.5 py-2 font-bold text-white disabled:opacity-50"
+                  >
+                    <Unlock className="h-3.5 w-3.5" /> Unlock Payment Window
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gateBusy}
+                    onClick={() => runBulkGateAction({ action: "request_willingness", send_email: true })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                  >
+                    <Mail className="h-3.5 w-3.5" /> Invite Seat Priority
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gateBusy}
+                    onClick={() => runBulkGateAction({ action: "waitlist" })}
+                    className="rounded-lg border border-white/20 px-3 py-2 font-semibold text-[#AAB4C8] hover:text-white disabled:opacity-50"
+                  >
+                    Waitlist
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gateBusy}
+                    onClick={() => runBulkGateAction({ action: "revoke_payment" })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                  >
+                    <Lock className="h-3.5 w-3.5" /> Revoke Lock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    className="px-2 py-2 text-[#AAB4C8] hover:text-white"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="glass-panel overflow-x-auto rounded-2xl">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/10 text-[#AAB4C8]">
                   <tr>
+                    {canGatePayment && (
+                      <th className="p-3.5 w-8">
+                        <input
+                          type="checkbox"
+                          checked={regs.length > 0 && regs.every((r) => selectedIds.includes(r.id))}
+                          onChange={toggleSelectAllPage}
+                          aria-label="Select all on page"
+                        />
+                      </th>
+                    )}
                     <th className="p-3.5">Reg ID</th>
                     <th className="p-3.5">Team / Leader</th>
                     <th className="p-3.5">Challenge</th>
-                    <th className="p-3.5">Type</th>
-                    <th className="p-3.5">Fee</th>
+                    <th className="p-3.5">Intent & Readiness</th>
+                    <th className="p-3.5">Seat Priority</th>
+                    <th className="p-3.5">Fee (incl. GST)</th>
                     <th className="p-3.5">Status</th>
-                    <th className="p-3.5">Action</th>
+                    <th className="p-3.5">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/10">
                   {regs.map((r) => (
                     <tr key={r.id} className="hover:bg-white/5">
-                      <td className="p-3.5 font-mono font-bold text-[#00D4FF]">{r.registration_code}</td>
+                      {canGatePayment && (
+                        <td className="p-3.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(r.id)}
+                            onChange={() => toggleSelectReg(r.id)}
+                            aria-label={`Select ${r.registration_code}`}
+                          />
+                        </td>
+                      )}
+                      <td className="p-3.5 font-mono font-bold text-[#00D4FF]">
+                        <p>{r.registration_code}</p>
+                        {r.payment_due_at && r.payment_unlocked && r.registration_status === "PAYMENT_ELIGIBLE" && (
+                          <p className="mt-0.5 text-[10px] font-sans font-normal text-amber-300">
+                            Due: {new Date(r.payment_due_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                          </p>
+                        )}
+                      </td>
                       <td className="p-3.5">
                         <p className="font-semibold text-white">{r.team_name || r.leader_name}</p>
                         <p className="text-[#AAB4C8]">{r.team_leader_email} • {r.leader_state}</p>
                       </td>
-                      <td className="p-3.5">{r.challenge_sector}</td>
-                      <td className="p-3.5 uppercase">{r.registration_type}</td>
-                      <td className="p-3.5">₹{r.total_amount}</td>
                       <td className="p-3.5">
-                        <span className="rounded bg-white/10 px-2 py-0.5 font-semibold">
-                          {r.registration_status} / {r.payment_status}
+                        <p className="text-white">{r.challenge_sector}</p>
+                        <p className="uppercase text-[10px] text-[#AAB4C8]">{r.registration_type.replace("_", " ")}</p>
+                      </td>
+                      <td className="p-3.5">
+                        <span className="inline-block rounded bg-[#4263FF]/25 px-2 py-0.5 font-bold text-[#00D4FF]">
+                          Score {r.intent_score ?? 0}
+                        </span>
+                        <p className="mt-0.5 text-[10px] text-[#AAB4C8]">{r.payment_readiness || "SELF_OR_TEAM"}</p>
+                      </td>
+                      <td className="p-3.5">
+                        <span
+                          className={`rounded px-2 py-0.5 font-bold ${
+                            r.willing_to_pay === "YES"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : r.willing_to_pay === "NO"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : r.willingness_requested_at
+                                  ? "bg-[#00D4FF]/20 text-[#00D4FF]"
+                                  : "bg-white/10 text-[#AAB4C8]"
+                          }`}
+                        >
+                          {r.willing_to_pay === "YES"
+                            ? "CONFIRMED"
+                            : r.willing_to_pay === "NO"
+                              ? "SKIPPED"
+                              : r.willingness_requested_at
+                                ? "INVITED"
+                                : "NOT INVITED"}
                         </span>
                       </td>
                       <td className="p-3.5">
+                        <p className="font-semibold text-white">₹{fmt(r.initial_fee_inr || r.total_amount)}</p>
+                        {(r.initial_gst_inr ?? 0) > 0 && (
+                          <p className="text-[10px] text-[#AAB4C8]">
+                            Base ₹{fmt(r.initial_base_fee_inr || 0)} + {r.gst_rate_percent ?? 18}% GST ₹{fmt(r.initial_gst_inr || 0)}
+                          </p>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        <span
+                          className={`rounded px-2 py-0.5 font-semibold ${
+                            r.registration_status === "CONFIRMED"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : r.registration_status === "PAYMENT_ELIGIBLE"
+                                ? "bg-[#00D4FF]/20 text-[#00D4FF]"
+                                : r.registration_status === "PAYMENT_EXPIRED" || r.registration_status === "REJECTED"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-white/10 text-white"
+                          }`}
+                        >
+                          {r.registration_status}
+                        </span>
+                        <p className="mt-0.5 text-[10px] text-[#AAB4C8]">Pay: {r.payment_status}</p>
+                      </td>
+                      <td className="p-3.5 space-y-1">
                         <button
                           onClick={() =>
                             apiFetch<{ registration: Registration }>(`/admin/registrations/${r.id}`, {
                               isAdmin: true,
                             }).then((res) => setSelectedReg(res.registration))
                           }
-                          className="text-[#00D4FF] hover:underline"
+                          className="block text-[#00D4FF] hover:underline"
                         >
                           View Team
                         </button>
+                        {canGatePayment && r.registration_status !== "CONFIRMED" && r.payment_status !== "SUCCESS" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeadlineModal({
+                                mode: "single",
+                                regId: r.id,
+                                regCode: r.registration_code,
+                                action: r.payment_unlocked ? "extend_deadline" : "enable_payment",
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded bg-[#00D4FF]/15 px-2 py-0.5 text-[11px] font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/25"
+                          >
+                            <Unlock className="h-3 w-3" /> {r.payment_unlocked ? "Extend" : "Unlock"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
                   {regs.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-[#AAB4C8]">
+                      <td colSpan={canGatePayment ? 9 : 8} className="p-8 text-center text-[#AAB4C8]">
                         No matching registrations found.
                       </td>
                     </tr>
@@ -573,37 +1027,98 @@ export default function AdminDashboardPage() {
                 </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
-              <button
-                type="button"
-                disabled={payPage <= 1}
-                onClick={() => loadPayments(payPage - 1)}
-                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <span>Page {payPage}</span>
-              <button
-                type="button"
-                disabled={payments.length < 25}
-                onClick={() => loadPayments(payPage + 1)}
-                className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
 
             {selectedReg && (
-              <div className="glass-panel rounded-2xl p-6">
-                <div className="flex justify-between">
-                  <h3 className="text-base font-bold text-white">
-                    Team Details — {selectedReg.registration_code} ({selectedReg.team_name})
-                  </h3>
-                  <button onClick={() => setSelectedReg(null)} className="text-xs text-[#AAB4C8]">
+              <div className="glass-panel rounded-2xl border border-[#00D4FF]/30 p-6 space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      Team Details — {selectedReg.registration_code} ({selectedReg.team_name || "Solo"})
+                    </h3>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#AAB4C8]">
+                      <span>Status: <strong className="text-white">{selectedReg.registration_status}</strong></span>
+                      <span>• Intent: <strong className="text-[#00D4FF]">{selectedReg.intent_score ?? 0}/100</strong></span>
+                      <span>• Readiness: <strong className="text-white">{selectedReg.payment_readiness || "SELF_OR_TEAM"}</strong></span>
+                      <span>• Willingness: <strong className="text-white">{selectedReg.willing_to_pay || "PENDING"}</strong></span>
+                      {selectedReg.payment_due_at && (
+                        <span>
+                          • Payment Due:{" "}
+                          <strong className="text-amber-300">
+                            {new Date(selectedReg.payment_due_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                    {selectedReg.willingness_note && (
+                      <p className="mt-1.5 text-xs text-rose-200">Participant Willingness Note: {selectedReg.willingness_note}</p>
+                    )}
+                    {selectedReg.admin_decision_note && (
+                      <p className="mt-1 text-xs text-amber-200">Organizer Note: {selectedReg.admin_decision_note}</p>
+                    )}
+                  </div>
+                  <button onClick={() => setSelectedReg(null)} className="text-xs text-[#AAB4C8] hover:text-white">
                     Close
                   </button>
                 </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 text-xs">
+
+                {canGatePayment && selectedReg.registration_status !== "CONFIRMED" && selectedReg.payment_status !== "SUCCESS" && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      disabled={gateBusy}
+                      onClick={() =>
+                        setDeadlineModal({
+                          mode: "single",
+                          regId: selectedReg.id,
+                          regCode: selectedReg.registration_code,
+                          action: selectedReg.payment_unlocked ? "extend_deadline" : "enable_payment",
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-3.5 py-2 font-bold text-white disabled:opacity-50"
+                    >
+                      <Unlock className="h-3.5 w-3.5" />
+                      {selectedReg.payment_unlocked ? "Extend Payment Deadline" : "Enable Payment Access"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gateBusy}
+                      onClick={() =>
+                        runSingleGateAction(selectedReg.id, { action: "request_willingness", send_email: true })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 font-semibold text-amber-200 disabled:opacity-50"
+                    >
+                      <Mail className="h-3.5 w-3.5" /> Send Seat Priority Invite
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gateBusy}
+                      onClick={() => runSingleGateAction(selectedReg.id, { action: "waitlist" })}
+                      className="rounded-lg border border-white/20 px-3 py-2 font-semibold text-[#AAB4C8] hover:text-white disabled:opacity-50"
+                    >
+                      Move to Waitlist
+                    </button>
+                    {selectedReg.payment_unlocked && (
+                      <button
+                        type="button"
+                        disabled={gateBusy}
+                        onClick={() => runSingleGateAction(selectedReg.id, { action: "revoke_payment" })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-3 py-2 font-semibold text-amber-200 disabled:opacity-50"
+                      >
+                        <Lock className="h-3.5 w-3.5" /> Revoke Lock
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={gateBusy}
+                      onClick={() => runSingleGateAction(selectedReg.id, { action: "reject" })}
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 font-semibold text-rose-300 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2 text-xs">
                   {(selectedReg.participants || []).map((p, i) => (
                     <div key={i} className="rounded-xl border border-white/10 bg-[#080D1B] p-3">
                       <p className="font-bold text-white">
@@ -786,16 +1301,51 @@ export default function AdminDashboardPage() {
             <div className="glass-panel rounded-2xl p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-white">Registration Tiers & Split Pricing</h2>
+                  <h2 className="text-lg font-bold text-white">Registration Tiers, Split Pricing & Automatic GST</h2>
                   <p className="text-xs text-[#AAB4C8]">
-                    Dedicated API (<code className="text-[#00D4FF]">PUT /admin/event-tiers</code>): Set Initial Fee to{" "}
-                    <strong>0</strong> for free Round 1 registration, plus Selection Fee paid after shortlisting.
+                    Dedicated API (<code className="text-[#00D4FF]">PUT /admin/event-tiers</code>): Enter{" "}
+                    <strong>Base Fees (excl. GST)</strong> — backend automatically calculates GST and payable totals.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-[#080D1B] px-3 py-1.5 text-xs">
+                    <span className="text-[#AAB4C8]">GST Rate:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={28}
+                      value={eventCfg.gst_rate_percent ?? 18}
+                      onChange={(e) => {
+                        const rate = Math.max(0, Math.min(28, Number(e.target.value) || 0));
+                        const next = (eventCfg.registration_tiers || []).map((t) => {
+                          const ib = t.initial_base_fee_inr ?? t.initial_fee_inr ?? t.fee_inr ?? 0;
+                          const sb = t.selection_base_fee_inr ?? t.selection_fee_inr ?? 0;
+                          const iG = calcGSTPreview(ib, rate);
+                          const sG = calcGSTPreview(sb, rate);
+                          return {
+                            ...t,
+                            initial_base_fee_inr: ib,
+                            initial_gst_inr: iG.gst,
+                            initial_fee_inr: iG.total,
+                            selection_base_fee_inr: sb,
+                            selection_gst_inr: sG.gst,
+                            selection_fee_inr: sG.total,
+                            base_fee_inr: ib + sb,
+                            gst_amount_inr: iG.gst + sG.gst,
+                            fee_inr: iG.total + sG.total,
+                          };
+                        });
+                        setEventCfg({ ...eventCfg, gst_rate_percent: rate, registration_tiers: next });
+                      }}
+                      className="w-14 bg-transparent font-bold text-[#00D4FF] focus:outline-none"
+                    />
+                    <span className="text-[#AAB4C8]">%</span>
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const rate = eventCfg.gst_rate_percent ?? 18;
+                      const sG = calcGSTPreview(1500, rate);
                       setEventCfg({
                         ...eventCfg,
                         registration_tiers: [
@@ -804,16 +1354,22 @@ export default function AdminDashboardPage() {
                             code: `tier_${(eventCfg.registration_tiers?.length || 0) + 1}`,
                             label: "New Tier",
                             team_size: 3,
-                            fee_inr: 1500,
+                            base_fee_inr: 1500,
+                            gst_amount_inr: sG.gst,
+                            fee_inr: sG.total,
+                            initial_base_fee_inr: 0,
+                            initial_gst_inr: 0,
                             initial_fee_inr: 0,
-                            selection_fee_inr: 1500,
+                            selection_base_fee_inr: 1500,
+                            selection_gst_inr: sG.gst,
+                            selection_fee_inr: sG.total,
                             description: "3 Members",
                             is_active: true,
                             sort_order: (eventCfg.registration_tiers?.length || 0) + 1,
                           },
                         ],
-                      })
-                    }
+                      });
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold text-[#00D4FF]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Add Tier
@@ -835,7 +1391,13 @@ export default function AdminDashboardPage() {
               )}
 
               <div className="space-y-3 text-xs">
-                {(eventCfg.registration_tiers || []).map((tier, idx) => (
+                {(eventCfg.registration_tiers || []).map((tier, idx) => {
+                  const rate = eventCfg.gst_rate_percent ?? 18;
+                  const initBase = tier.initial_base_fee_inr ?? tier.initial_fee_inr ?? tier.fee_inr ?? 0;
+                  const selBase = tier.selection_base_fee_inr ?? tier.selection_fee_inr ?? 0;
+                  const initCalc = calcGSTPreview(initBase, rate);
+                  const selCalc = calcGSTPreview(selBase, rate);
+                  return (
                   <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3.5 sm:grid-cols-7">
                     <div>
                       <label className="mb-1 block text-[10px] font-semibold uppercase text-[#AAB4C8]">Tier Code</label>
@@ -876,40 +1438,71 @@ export default function AdminDashboardPage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Initial Fee (₹)</label>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Initial Base (₹)</label>
                       <input
                         type="number"
                         min={0}
-                        value={tier.initial_fee_inr ?? tier.fee_inr}
+                        title="Base Fee Excl. GST — set 0 for free Round 1"
+                        value={initBase}
                         onChange={(e) => {
-                          const initFee = Number(e.target.value);
-                          const selFee = tier.selection_fee_inr ?? 0;
+                          const ib = Math.max(0, Number(e.target.value) || 0);
+                          const iG = calcGSTPreview(ib, rate);
+                          const sG = calcGSTPreview(selBase, rate);
                           const next = [...(eventCfg.registration_tiers || [])];
-                          next[idx] = { ...tier, initial_fee_inr: initFee, fee_inr: initFee + selFee };
+                          next[idx] = {
+                            ...tier,
+                            initial_base_fee_inr: ib,
+                            initial_gst_inr: iG.gst,
+                            initial_fee_inr: iG.total,
+                            selection_base_fee_inr: selBase,
+                            selection_gst_inr: sG.gst,
+                            selection_fee_inr: sG.total,
+                            base_fee_inr: ib + selBase,
+                            gst_amount_inr: iG.gst + sG.gst,
+                            fee_inr: iG.total + sG.total,
+                          };
                           setEventCfg({ ...eventCfg, registration_tiers: next });
                         }}
                         className="w-full rounded-lg border border-[#00D4FF]/40 bg-[#0E162B] px-2.5 py-1.5 text-white"
                       />
+                      <p className="mt-1 text-[10px] text-[#00D4FF]">
+                        +{rate}% GST ₹{fmt(initCalc.gst)} = <strong>₹{fmt(initCalc.total)}</strong>
+                      </p>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Selection Fee (₹)</label>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Selection Base (₹)</label>
                       <input
                         type="number"
                         min={0}
-                        value={tier.selection_fee_inr ?? 0}
+                        value={selBase}
                         onChange={(e) => {
-                          const selFee = Number(e.target.value);
-                          const initFee = tier.initial_fee_inr ?? tier.fee_inr;
+                          const sb = Math.max(0, Number(e.target.value) || 0);
+                          const iG = calcGSTPreview(initBase, rate);
+                          const sG = calcGSTPreview(sb, rate);
                           const next = [...(eventCfg.registration_tiers || [])];
-                          next[idx] = { ...tier, selection_fee_inr: selFee, fee_inr: initFee + selFee };
+                          next[idx] = {
+                            ...tier,
+                            initial_base_fee_inr: initBase,
+                            initial_gst_inr: iG.gst,
+                            initial_fee_inr: iG.total,
+                            selection_base_fee_inr: sb,
+                            selection_gst_inr: sG.gst,
+                            selection_fee_inr: sG.total,
+                            base_fee_inr: initBase + sb,
+                            gst_amount_inr: iG.gst + sG.gst,
+                            fee_inr: iG.total + sG.total,
+                          };
                           setEventCfg({ ...eventCfg, registration_tiers: next });
                         }}
                         className="w-full rounded-lg border border-[#00D4FF]/40 bg-[#0E162B] px-2.5 py-1.5 text-white"
                       />
+                      <p className="mt-1 text-[10px] text-[#AAB4C8]">
+                        +{rate}% GST ₹{fmt(selCalc.gst)} = <strong>₹{fmt(selCalc.total)}</strong>
+                      </p>
                     </div>
                     <div>
                       <label className="mb-1 block text-[10px] font-semibold uppercase text-[#AAB4C8]">
-                        Description (Total: ₹{(tier.initial_fee_inr ?? tier.fee_inr) + (tier.selection_fee_inr ?? 0)})
+                        Description (Total Payable: ₹{fmt(initCalc.total + selCalc.total)})
                       </label>
                       <input
                         value={tier.description}
@@ -948,7 +1541,8 @@ export default function AdminDashboardPage() {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -960,24 +1554,108 @@ export default function AdminDashboardPage() {
                     Dedicated API (<code className="text-[#00D4FF]">PUT /admin/event-prizes</code>)
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSavePrizes()}
-                  className="rounded-lg bg-[#4263FF] px-4 py-2 text-xs font-bold text-white"
-                >
-                  Save Prizes
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEventCfg({
+                        ...eventCfg,
+                        prizes: [
+                          ...(eventCfg.prizes || []),
+                          { rank: (eventCfg.prizes?.length || 0) + 1, title: "Special Award", amount_inr: 5000, status: "proposed" },
+                        ],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold text-[#00D4FF]"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Prize
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePrizes()}
+                    className="rounded-lg bg-[#4263FF] px-4 py-2 text-xs font-bold text-white"
+                  >
+                    Save Prizes
+                  </button>
+                </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 text-xs">
                 <div>
                   <label className="mb-1 block text-[#AAB4C8]">Total Prize Pool (INR)</label>
                   <input
                     type="number"
+                    min={0}
                     value={eventCfg.prize_pool_total_inr}
                     onChange={(e) => setEventCfg({ ...eventCfg, prize_pool_total_inr: Number(e.target.value) })}
                     className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
                   />
                 </div>
+              </div>
+              <div className="space-y-2 text-xs">
+                {(eventCfg.prizes || []).map((pr, idx) => (
+                  <div key={idx} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-5">
+                    <input
+                      type="number"
+                      min={1}
+                      value={pr.rank}
+                      onChange={(e) => {
+                        const next = [...(eventCfg.prizes || [])];
+                        next[idx] = { ...pr, rank: Number(e.target.value) };
+                        setEventCfg({ ...eventCfg, prizes: next });
+                      }}
+                      placeholder="Rank"
+                      className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                    />
+                    <input
+                      value={pr.title}
+                      onChange={(e) => {
+                        const next = [...(eventCfg.prizes || [])];
+                        next[idx] = { ...pr, title: e.target.value };
+                        setEventCfg({ ...eventCfg, prizes: next });
+                      }}
+                      placeholder="Title"
+                      className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={pr.amount_inr}
+                      onChange={(e) => {
+                        const next = [...(eventCfg.prizes || [])];
+                        next[idx] = { ...pr, amount_inr: Number(e.target.value) };
+                        setEventCfg({ ...eventCfg, prizes: next });
+                      }}
+                      placeholder="Amount (INR)"
+                      className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <select
+                        value={pr.status}
+                        onChange={(e) => {
+                          const next = [...(eventCfg.prizes || [])];
+                          next[idx] = { ...pr, status: e.target.value };
+                          setEventCfg({ ...eventCfg, prizes: next });
+                        }}
+                        className="rounded-lg border border-white/15 bg-[#0E162B] px-2 py-1.5 text-white"
+                      >
+                        <option value="proposed">proposed</option>
+                        <option value="confirmed">confirmed</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEventCfg({
+                            ...eventCfg,
+                            prizes: (eventCfg.prizes || []).filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="text-rose-300"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -1141,7 +1819,13 @@ export default function AdminDashboardPage() {
                   <Plus className="h-3.5 w-3.5" /> Add Tier
                 </button>
               </div>
-              {(eventCfg.registration_tiers || []).map((tier, idx) => (
+              {(eventCfg.registration_tiers || []).map((tier, idx) => {
+                const rate = eventCfg.gst_rate_percent ?? 18;
+                const initBase = tier.initial_base_fee_inr ?? tier.initial_fee_inr ?? tier.fee_inr ?? 0;
+                const selBase = tier.selection_base_fee_inr ?? tier.selection_fee_inr ?? 0;
+                const initCalc = calcGSTPreview(initBase, rate);
+                const selCalc = calcGSTPreview(selBase, rate);
+                return (
                 <div key={idx} className="grid gap-3 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3.5 sm:grid-cols-7">
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase text-[#AAB4C8]">Tier Code</label>
@@ -1185,44 +1869,74 @@ export default function AdminDashboardPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Initial Fee (₹)</label>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Initial Base (₹)</label>
                     <input
                       type="number"
                       min={0}
-                      title="Initial Upfront Fee (INR) — set 0 for free Round 1"
-                      value={tier.initial_fee_inr ?? tier.fee_inr}
+                      title="Base Fee Excl. GST — set 0 for free Round 1"
+                      value={initBase}
                       onChange={(e) => {
-                        const initFee = Number(e.target.value);
-                        const selFee = tier.selection_fee_inr ?? 0;
+                        const ib = Math.max(0, Number(e.target.value) || 0);
+                        const iG = calcGSTPreview(ib, rate);
+                        const sG = calcGSTPreview(selBase, rate);
                         const next = [...(eventCfg.registration_tiers || [])];
-                        next[idx] = { ...tier, initial_fee_inr: initFee, fee_inr: initFee + selFee };
+                        next[idx] = {
+                          ...tier,
+                          initial_base_fee_inr: ib,
+                          initial_gst_inr: iG.gst,
+                          initial_fee_inr: iG.total,
+                          selection_base_fee_inr: selBase,
+                          selection_gst_inr: sG.gst,
+                          selection_fee_inr: sG.total,
+                          base_fee_inr: ib + selBase,
+                          gst_amount_inr: iG.gst + sG.gst,
+                          fee_inr: iG.total + sG.total,
+                        };
                         setEventCfg({ ...eventCfg, registration_tiers: next });
                       }}
                       placeholder="0"
                       className="w-full rounded-lg border border-[#00D4FF]/40 bg-[#0E162B] px-2.5 py-1.5 text-white"
                     />
+                    <p className="mt-1 text-[10px] text-[#00D4FF]">
+                      +{rate}% GST ₹{fmt(initCalc.gst)} = <strong>₹{fmt(initCalc.total)}</strong>
+                    </p>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Selection Fee (₹)</label>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase text-[#00D4FF]">Selection Base (₹)</label>
                     <input
                       type="number"
                       min={0}
-                      title="Remaining Fee After Round 1 Selection (INR)"
-                      value={tier.selection_fee_inr ?? 0}
+                      title="Remaining Base Fee After Round 1 Selection (INR)"
+                      value={selBase}
                       onChange={(e) => {
-                        const selFee = Number(e.target.value);
-                        const initFee = tier.initial_fee_inr ?? tier.fee_inr;
+                        const sb = Math.max(0, Number(e.target.value) || 0);
+                        const iG = calcGSTPreview(initBase, rate);
+                        const sG = calcGSTPreview(sb, rate);
                         const next = [...(eventCfg.registration_tiers || [])];
-                        next[idx] = { ...tier, selection_fee_inr: selFee, fee_inr: initFee + selFee };
+                        next[idx] = {
+                          ...tier,
+                          initial_base_fee_inr: initBase,
+                          initial_gst_inr: iG.gst,
+                          initial_fee_inr: iG.total,
+                          selection_base_fee_inr: sb,
+                          selection_gst_inr: sG.gst,
+                          selection_fee_inr: sG.total,
+                          base_fee_inr: initBase + sb,
+                          gst_amount_inr: iG.gst + sG.gst,
+                          fee_inr: iG.total + sG.total,
+                        };
                         setEventCfg({ ...eventCfg, registration_tiers: next });
                       }}
                       placeholder="1500"
                       className="w-full rounded-lg border border-[#00D4FF]/40 bg-[#0E162B] px-2.5 py-1.5 text-white"
                     />
+                    <p className="mt-1 text-[10px] text-[#AAB4C8]">
+                      +{rate}% GST ₹{fmt(selCalc.gst)} = <strong>₹{fmt(selCalc.total)}</strong>
+                    </p>
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase text-[#AAB4C8]">
-                      Description (Total: ₹{(tier.initial_fee_inr ?? tier.fee_inr) + (tier.selection_fee_inr ?? 0)})
+                      Description (Total: ₹{fmt(initCalc.total + selCalc.total)})
                     </label>
                     <input
                       value={tier.description}
@@ -1262,7 +1976,8 @@ export default function AdminDashboardPage() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Dynamic Prize Tiers */}
@@ -1544,6 +2259,16 @@ export default function AdminDashboardPage() {
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
+                  checked={eventCfg.payment_approval_required ?? true}
+                  onChange={(e) =>
+                    setEventCfg({ ...eventCfg, payment_approval_required: e.target.checked })
+                  }
+                />
+                <span>Require Admin Approval Before Payment (Hold as Under Review until unlocked)</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
                   checked={eventCfg.prize_pool_confirmed}
                   onChange={(e) => setEventCfg({ ...eventCfg, prize_pool_confirmed: e.target.checked })}
                 />
@@ -1564,6 +2289,114 @@ export default function AdminDashboardPage() {
           </form>
         )}
       </main>
+
+      {/* Dynamic Payment Activation / Extension Deadline Modal */}
+      {deadlineModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleConfirmDeadlineModal}
+            className="glass-panel w-full max-w-lg rounded-2xl border border-[#00D4FF]/40 p-6 space-y-5"
+          >
+            <div className="flex items-start justify-between border-b border-white/10 pb-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                  {deadlineModal.mode === "bulk"
+                    ? `Bulk Unlock (${deadlineModal.count} Registrations)`
+                    : deadlineModal.action === "extend_deadline"
+                      ? `Extend Payment Deadline — ${deadlineModal.regCode}`
+                      : `Unlock Payment — ${deadlineModal.regCode}`}
+                </p>
+                <h3 className="mt-1 text-lg font-bold text-white">Set Custom Payment Deadline</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeadlineModal(null)}
+                className="text-[#AAB4C8] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <p className="font-semibold text-white">Choose Window Duration</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {[
+                  { id: "24h" as const, label: "24 Hours" },
+                  { id: "48h" as const, label: "48 Hours" },
+                  { id: "72h" as const, label: "72 Hours" },
+                  { id: "7d" as const, label: "7 Days" },
+                  { id: "custom" as const, label: "Custom" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDeadlinePreset(opt.id)}
+                    className={`rounded-xl border px-3 py-2 font-bold ${
+                      deadlinePreset === opt.id
+                        ? "border-[#00D4FF] bg-[#00D4FF]/15 text-[#00D4FF]"
+                        : "border-white/15 bg-[#080D1B] text-[#AAB4C8] hover:text-white"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {deadlinePreset === "custom" && (
+                <div>
+                  <label className="mb-1 block text-[#AAB4C8]">Exact Closing Date & Time (Local Time)</label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={deadlineCustom}
+                    onChange={(e) => setDeadlineCustom(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-[#AAB4C8]">Organizer Note (optional — shown on Dashboard)</label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={deadlineNote}
+                  onChange={(e) => setDeadlineNote(e.target.value)}
+                  placeholder="e.g. Cohort #1 shortlisted — complete fee before window closes."
+                  className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 pt-1 text-[#D8E2F8]">
+                <input
+                  type="checkbox"
+                  checked={deadlineSendEmail}
+                  onChange={(e) => setDeadlineSendEmail(e.target.checked)}
+                />
+                <span>Send Payment Unlocked email to Leader & Team Members (paced cleanly via Priority Queue)</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-white/10 pt-4 text-xs">
+              <button
+                type="button"
+                onClick={() => setDeadlineModal(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-[#AAB4C8]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={gateBusy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2 font-bold text-white disabled:opacity-50"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                {gateBusy ? "Applying..." : "Confirm & Unlock"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

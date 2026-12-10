@@ -16,8 +16,11 @@ interface Props {
   labelPrefix?: string;
 }
 
-const inputCls =
-  "mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#00D4FF] focus:outline-none";
+const inputBaseCls =
+  "mt-1.5 w-full rounded-xl border bg-[#080D1B] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#00D4FF] focus:outline-none";
+const fieldCls = (hasErr: boolean) =>
+  `${inputBaseCls} ${hasErr ? "border-rose-500/80 bg-rose-500/5" : "border-white/15"}`;
+const inputCls = `${inputBaseCls} border-white/15`;
 const labelCls = "block text-xs font-medium text-[#AAB4C8]";
 
 export function ParticipantFormFields({
@@ -41,10 +44,11 @@ export function ParticipantFormFields({
           <label className={labelCls}>{labelPrefix}Full Name *</label>
           <input
             type="text"
+            maxLength={150}
             value={value.full_name}
             onChange={(e) => update("full_name", e.target.value)}
             placeholder="e.g. Aarav Sharma"
-            className={inputCls}
+            className={fieldCls(Boolean(errors.full_name))}
           />
           {errMsg("full_name")}
         </div>
@@ -52,11 +56,12 @@ export function ParticipantFormFields({
           <label className={labelCls}>{labelPrefix}Email Address *</label>
           <input
             type="email"
+            maxLength={254}
             value={value.email}
             disabled={lockEmail}
             onChange={(e) => update("email", e.target.value)}
             placeholder="name@example.com"
-            className={`${inputCls} ${lockEmail ? "opacity-70 cursor-not-allowed" : ""}`}
+            className={`${fieldCls(Boolean(errors.email))} ${lockEmail ? "opacity-70 cursor-not-allowed" : ""}`}
           />
           {errMsg("email")}
         </div>

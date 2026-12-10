@@ -19,12 +19,14 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { TiltCard } from "@/components/ui/TiltCard";
 import {
   FALLBACK_CHALLENGES,
   FALLBACK_EVENT,
   fetchCurrentEvent,
   getActiveRegistrationTiers,
   getEventTimeline,
+  getTierFeeBreakdown,
   trackAnalyticsEvent,
 } from "@/services/eventService";
 import { Challenge, ChallengeCategory, EventConfig } from "@/types";
@@ -88,11 +90,23 @@ export function HomeClient() {
 
   useEffect(() => {
     trackAnalyticsEvent("page_view", { page_path: "/" });
-    fetchCurrentEvent().then((data) => {
-      setEvent(data.event);
-      setChallenges(data.challenges);
-      setCategories(data.categories || []);
-    });
+    const loadEvent = () => {
+      fetchCurrentEvent().then((data) => {
+        setEvent(data.event);
+        setChallenges(data.challenges);
+        setCategories(data.categories || []);
+      });
+    };
+    loadEvent();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") loadEvent();
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
   }, []);
 
   const filteredHomeChallenges =
@@ -295,15 +309,10 @@ export function HomeClient() {
             {visibleHomeChallenges.map((ch) => {
               const accent = ch.accent_color || "#00D4FF";
               return (
-                <motion.div
+                <TiltCard
                   key={ch.slug}
-                  whileHover={{ y: -4 }}
-                  className="glass-panel group relative flex flex-col justify-between overflow-hidden rounded-2xl p-6 transition hover:border-[#00D4FF]/40"
+                  className="glass-panel group relative flex flex-col justify-between overflow-hidden rounded-2xl p-6"
                 >
-                  <div
-                    className="absolute inset-x-0 top-0 h-1"
-                    style={{ background: `linear-gradient(90deg, ${accent}, #4263FF)` }}
-                  />
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
@@ -339,7 +348,7 @@ export function HomeClient() {
                       Select Track
                     </Link>
                   </div>
-                </motion.div>
+                </TiltCard>
               );
             })}
           </div>
@@ -484,8 +493,10 @@ export function HomeClient() {
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {getActiveRegistrationTiers(event).map((tier, idx) => {
               const featured = idx === 1;
+              const gstRate = event.gst_rate_percent ?? 18;
+              const b = getTierFeeBreakdown(tier, gstRate);
               return (
-              <div
+              <TiltCard
                 key={tier.code}
                 className={`rounded-2xl p-7 ${
                   featured
@@ -500,12 +511,17 @@ export function HomeClient() {
                   </span>
                 </div>
                 <p className="mt-5 text-4xl font-extrabold text-white">
-                  ₹{formatINR(tier.initial_fee_inr ?? tier.fee_inr)}
+                  ₹{formatINR(b.initTotal)}
                 </p>
+                {b.initTotal > 0 && b.initGST > 0 && (
+                  <p className="mt-1 text-[11px] font-medium text-[#00D4FF]">
+                    ₹{formatINR(b.initBase)} + {gstRate}% GST (₹{formatINR(b.initGST)})
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-[#AAB4C8]">
-                  {(tier.selection_fee_inr ?? 0) > 0
-                    ? `Upfront registration fee (+ ₹${formatINR(tier.selection_fee_inr!)} only if shortlisted for Round 2)`
-                    : "Total payable amount (one-time)"}
+                  {b.selTotal > 0
+                    ? `Upfront fee (+ ₹${formatINR(b.selTotal)}${b.selGST > 0 ? ` incl. ${gstRate}% GST` : ""} only if shortlisted for Round 2)`
+                    : "Total payable amount (incl. applicable GST)"}
                 </p>
                 <p className="mt-4 text-sm leading-relaxed text-[#AAB4C8]">{tier.description}</p>
                 <ul className="mt-4 space-y-2 text-sm text-[#AAB4C8]">
@@ -528,7 +544,7 @@ export function HomeClient() {
                 >
                   Choose {tier.label}
                 </Link>
-              </div>
+              </TiltCard>
               );
             })}
           </div>

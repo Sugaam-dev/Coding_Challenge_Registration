@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import PhoneInput from "react-phone-number-input";
 import "react-phone-number-input/style.css";
 import { apiFetch } from "@/lib/api";
-import { MailCheck, KeyRound, Lock, UserPlus, LogIn, User, Mail, Eye, EyeOff } from "lucide-react";
+import { MailCheck, KeyRound, Lock, UserPlus, LogIn, User, Mail, Eye, EyeOff, Loader2, Check } from "lucide-react";
 
 interface Props {
   initialEmail?: string;
@@ -13,7 +13,7 @@ interface Props {
   subtitle?: string;
 }
 
-type AuthMode = "login" | "register" | "otp";
+type AuthMode = "login" | "register" | "otp" | "forgot";
 
 export function OtpAuthInline({
   initialEmail = "",
@@ -31,15 +31,17 @@ export function OtpAuthInline({
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [registerOtpSent, setRegisterOtpSent] = useState(false);
+  const [resetOtpSent, setResetOtpSent] = useState(false);
   const [maskedEmail, setMaskedEmail] = useState<string | null>(null);
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ pending: boolean; purpose?: "register" | "login"; masked_email?: string }>("/auth/otp-status", {
+    apiFetch<{ pending: boolean; purpose?: "register" | "login" | "reset"; masked_email?: string }>("/auth/otp-status", {
       skipRefresh: true,
     })
       .then((res) => {
@@ -48,6 +50,9 @@ export function OtpAuthInline({
         if (res.purpose === "register") {
           setMode("register");
           setRegisterOtpSent(true);
+        } else if (res.purpose === "reset") {
+          setMode("forgot");
+          setResetOtpSent(true);
         } else {
           setMode("otp");
           setOtpSent(true);
@@ -65,9 +70,11 @@ export function OtpAuthInline({
     setOtp("");
     setOtpSent(false);
     setRegisterOtpSent(false);
+    setResetOtpSent(false);
     setMaskedEmail(null);
     setDevOtpHint(null);
     setError(null);
+    setFieldErrs({});
     setStatusNote(null);
   };
 
@@ -75,9 +82,11 @@ export function OtpAuthInline({
     setOtp("");
     setOtpSent(false);
     setRegisterOtpSent(false);
+    setResetOtpSent(false);
     setMaskedEmail(null);
     setDevOtpHint(null);
     setError(null);
+    setFieldErrs({});
     setStatusNote(null);
     await apiFetch("/auth/cancel-otp", { method: "POST", skipRefresh: true }).catch(() => {});
   };
@@ -129,26 +138,32 @@ export function OtpAuthInline({
 
   const handlePasswordRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
     const trimmedName = fullName.trim();
     if (trimmedName.length < 2 || trimmedName.length > 150) {
-      setError("Full name must be between 2 and 150 characters.");
-      return;
+      errs.full_name = "Full name must be 2 to 150 characters.";
     }
     const phoneDigits = phone.replace(/\D/g, "");
     if (phone && (phoneDigits.length < 8 || phoneDigits.length > 15)) {
-      setError("Phone number must be 8 to 15 digits.");
-      return;
+      errs.phone = "Phone number must contain 8 to 15 digits.";
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errs.email = "Enter a valid email address.";
     }
     if (password.length < 8 || password.length > 128) {
-      setError("Password must be between 8 and 128 characters.");
-      return;
+      errs.password = "Password must be 8 to 128 characters.";
     }
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      errs.confirmPassword = "Passwords do not match.";
+    }
+    setFieldErrs(errs);
+    if (Object.keys(errs).length > 0) {
+      setError("Please fix the highlighted fields below.");
       return;
     }
     setLoading(true);
     setError(null);
+    setFieldErrs({});
     setStatusNote(null);
     try {
       const res = await apiFetch<{
@@ -180,6 +195,7 @@ export function OtpAuthInline({
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setFieldErrs({});
     setStatusNote(null);
     try {
       const res = await apiFetch<{
@@ -225,8 +241,72 @@ export function OtpAuthInline({
     }
   };
 
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setFieldErrs({ email: "Enter a valid email address." });
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setFieldErrs({});
+    setStatusNote(null);
+    try {
+      const res = await apiFetch<{
+        delivery_status?: string;
+        masked_email?: string;
+        dev_otp?: string;
+      }>("/auth/forgot-password", {
+        method: "POST",
+        skipRefresh: true,
+        body: JSON.stringify({ email }),
+      });
+      setResetOtpSent(true);
+      if (res?.masked_email) setMaskedEmail(res.masked_email);
+      if (res?.dev_otp) setDevOtpHint(res.dev_otp);
+      setStatusNote(
+        res?.delivery_status === "LOGGED_DEV"
+          ? "Development mode: reset code logged locally (SMTP not configured)."
+          : `If an account exists for ${res?.masked_email || email}, a 6-digit reset code has been sent.`
+      );
+    } catch (err) {
+      setError((err as Error).message || "Unable to send password reset code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (otp.length !== 6) errs.otp = "Enter the 6-digit code.";
+    if (password.length < 8 || password.length > 128) errs.password = "Password must be 8 to 128 characters.";
+    if (password !== confirmPassword) errs.confirmPassword = "Passwords do not match.";
+    setFieldErrs(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ user?: { email?: string } }>("/auth/reset-password", {
+        method: "POST",
+        skipRefresh: true,
+        body: JSON.stringify({ otp, password, ...(email ? { email } : {}) }),
+      });
+      await onVerified(res?.user?.email || email);
+    } catch (err) {
+      setError((err as Error).message || "Unable to reset password.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const inputClass =
     "w-full rounded-xl border border-white/15 bg-[#080D1B] pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#6B7691] focus:border-[#00D4FF] focus:outline-none";
+  const errInputClass = (field: string) =>
+    fieldErrs[field]
+      ? "w-full rounded-xl border border-rose-500/80 bg-rose-500/5 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#6B7691] focus:border-rose-400 focus:outline-none"
+      : inputClass;
 
   return (
     <div className="glass-panel rounded-2xl p-6 sm:p-7">
@@ -247,7 +327,7 @@ export function OtpAuthInline({
       </div>
 
       {/* Segmented Mode Switcher (hidden once OTP verification step is active) */}
-      {!(registerOtpSent || otpSent) && (
+      {!(registerOtpSent || otpSent || resetOtpSent) && (
         <div className="mt-5 grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-[#080D1B]/90 p-1">
         <button
           type="button"
@@ -331,18 +411,28 @@ export function OtpAuthInline({
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => switchMode("register")}
-              className="text-xs text-[#AAB4C8] hover:text-[#00D4FF]"
-            >
-              New here? <span className="underline">Create an account</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => switchMode("register")}
+                className="text-xs text-[#AAB4C8] hover:text-[#00D4FF]"
+              >
+                New here? <span className="underline">Create an account</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("forgot")}
+                className="text-xs text-[#AAB4C8] hover:text-[#00D4FF] underline"
+              >
+                Forgot password?
+              </button>
+            </div>
             <button
               type="submit"
               disabled={loading}
-              className="rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60"
             >
+              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               {loading ? "Signing in..." : "Sign In"}
             </button>
           </div>
@@ -351,7 +441,7 @@ export function OtpAuthInline({
 
       {mode === "register" && (
         !registerOtpSent ? (
-          <form onSubmit={handlePasswordRegister} className="mt-5 space-y-4">
+          <form onSubmit={handlePasswordRegister} noValidate className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Full Name *</label>
@@ -364,11 +454,15 @@ export function OtpAuthInline({
                     maxLength={150}
                     autoComplete="name"
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (fieldErrs.full_name) setFieldErrs({ ...fieldErrs, full_name: "" });
+                    }}
                     placeholder="Aarav Sharma"
-                    className={inputClass}
+                    className={errInputClass("full_name")}
                   />
                 </div>
+                {fieldErrs.full_name && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.full_name}</p>}
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Phone Number (optional)</label>
@@ -382,10 +476,12 @@ export function OtpAuthInline({
                   onChange={(val) => {
                     if (val && val.replace(/\D/g, "").length > 15) return;
                     setPhone(val || "");
+                    if (fieldErrs.phone) setFieldErrs({ ...fieldErrs, phone: "" });
                   }}
                   placeholder="+91 98765 43210"
-                  className="pmrg-phone-input"
+                  className={`pmrg-phone-input ${fieldErrs.phone ? "!border-rose-500/80" : ""}`}
                 />
+                {fieldErrs.phone && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.phone}</p>}
               </div>
             </div>
 
@@ -399,11 +495,15 @@ export function OtpAuthInline({
                   maxLength={254}
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldErrs.email) setFieldErrs({ ...fieldErrs, email: "" });
+                  }}
                   placeholder="team.leader@example.com"
-                  className={inputClass}
+                  className={errInputClass("email")}
                 />
               </div>
+              {fieldErrs.email && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.email}</p>}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -418,9 +518,12 @@ export function OtpAuthInline({
                     maxLength={128}
                     autoComplete="new-password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrs.password) setFieldErrs({ ...fieldErrs, password: "" });
+                    }}
                     placeholder="Create password"
-                    className={`${inputClass} pr-10`}
+                    className={`${errInputClass("password")} pr-10`}
                   />
                   <button
                     type="button"
@@ -431,6 +534,15 @@ export function OtpAuthInline({
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {fieldErrs.password ? (
+                  <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.password}</p>
+                ) : (
+                  password.length > 0 && (
+                    <p className={`mt-1 flex items-center gap-1 text-[11px] ${password.length >= 8 ? "text-emerald-400" : "text-amber-300"}`}>
+                      <Check className="h-3 w-3" /> {password.length >= 8 ? "Valid length (8+ chars)" : `${8 - password.length} more chars needed`}
+                    </p>
+                  )
+                )}
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Confirm Password *</label>
@@ -443,9 +555,12 @@ export function OtpAuthInline({
                     maxLength={128}
                     autoComplete="new-password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (fieldErrs.confirmPassword) setFieldErrs({ ...fieldErrs, confirmPassword: "" });
+                    }}
                     placeholder="Re-enter password"
-                    className={`${inputClass} pr-10`}
+                    className={`${errInputClass("confirmPassword")} pr-10`}
                   />
                   <button
                     type="button"
@@ -456,6 +571,15 @@ export function OtpAuthInline({
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {fieldErrs.confirmPassword ? (
+                  <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.confirmPassword}</p>
+                ) : (
+                  confirmPassword.length > 0 && (
+                    <p className={`mt-1 flex items-center gap-1 text-[11px] ${password === confirmPassword ? "text-emerald-400" : "text-rose-400"}`}>
+                      <Check className="h-3 w-3" /> {password === confirmPassword ? "Passwords match" : "Passwords do not match"}
+                    </p>
+                  )
+                )}
               </div>
             </div>
 
@@ -470,8 +594,9 @@ export function OtpAuthInline({
               <button
                 type="submit"
                 disabled={loading}
-                className="rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60"
               >
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {loading ? "Sending verification..." : "Create Account & Send OTP"}
               </button>
             </div>
@@ -609,6 +734,162 @@ export function OtpAuthInline({
                 className="text-xs text-[#AAB4C8] hover:text-white underline"
               >
                 Change email
+              </button>
+            </div>
+          </form>
+        )
+      )}
+
+      {mode === "forgot" && (
+        !resetOtpSent ? (
+          <form onSubmit={handleRequestReset} noValidate className="mt-5 space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Registered Email Address *</label>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="relative flex-1">
+                  <Mail className="absolute left-3.5 top-3 h-4 w-4 text-[#6B7691]" />
+                  <input
+                    type="email"
+                    required
+                    maxLength={254}
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrs.email) setFieldErrs({ ...fieldErrs, email: "" });
+                    }}
+                    placeholder="team.leader@example.com"
+                    className={errInputClass("email")}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                >
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {loading ? "Sending..." : "Send Reset OTP"}
+                </button>
+              </div>
+              {fieldErrs.email && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.email}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className="text-xs text-[#AAB4C8] hover:text-white underline"
+            >
+              Back to Sign In
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleResetPassword} noValidate className="mt-5 space-y-4">
+            {statusNote && (
+              <div className="rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3.5 py-2.5 text-xs text-cyan-200">
+                {statusNote}
+                {devOtpHint && (
+                  <span className="ml-2 font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
+                )}
+              </div>
+            )}
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">6-Digit Reset OTP *</label>
+              <div className="relative">
+                <KeyRound className="absolute left-3.5 top-3 h-4 w-4 text-[#AAB4C8]" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => {
+                    setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    if (fieldErrs.otp) setFieldErrs({ ...fieldErrs, otp: "" });
+                  }}
+                  placeholder="Enter 6-digit OTP"
+                  className={`${errInputClass("otp")} font-mono tracking-widest`}
+                />
+              </div>
+              {fieldErrs.otp && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.otp}</p>}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">New Password * (8–128 chars)</label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-3 h-4 w-4 text-[#6B7691]" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrs.password) setFieldErrs({ ...fieldErrs, password: "" });
+                    }}
+                    placeholder="New password"
+                    className={`${errInputClass("password")} pr-10`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-2.5 z-10 text-[#AAB4C8] hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {fieldErrs.password && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.password}</p>}
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Confirm New Password *</label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-3 h-4 w-4 text-[#6B7691]" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (fieldErrs.confirmPassword) setFieldErrs({ ...fieldErrs, confirmPassword: "" });
+                    }}
+                    placeholder="Confirm new password"
+                    className={`${errInputClass("confirmPassword")} pr-10`}
+                  />
+                </div>
+                {fieldErrs.confirmPassword && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.confirmPassword}</p>}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void resendOtp()}
+                  className="text-xs text-[#00D4FF] hover:underline disabled:opacity-50"
+                >
+                  Resend OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void cancelOtpStep()}
+                  className="text-xs text-[#AAB4C8] hover:text-white underline"
+                >
+                  Cancel
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+              >
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                {loading ? "Resetting..." : "Reset Password & Sign In"}
               </button>
             </div>
           </form>

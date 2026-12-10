@@ -3,7 +3,7 @@ import "@/styles/globals.css";
 import { AppProviders } from "@/hooks/useAuth";
 
 export const metadata: Metadata = {
-  title: "PMRG Code for Society Challenge | All-India Innovation Challenge",
+  title: "All-India Innovation Code Challenge | PMRG Solutions",
   description:
     "30 Days. Real Problems. Meaningful Innovation. Organised by PMRG Solutions — solve real-world civic challenges in Medicine, Water, Reading, and Fraud.",
 };

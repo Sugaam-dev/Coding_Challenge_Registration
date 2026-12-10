@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { PaymentRecord, Registration, Submission } from "@/types";
-import { CheckCircle2, CreditCard, Lock, Send } from "lucide-react";
+import { CheckCircle2, CreditCard, Loader2, Lock, Send } from "lucide-react";
 
 const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
+const HTTP_URL_RE = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
 
 export function DashboardSubmissionsPanel({
   reg,
@@ -26,6 +27,7 @@ export function DashboardSubmissionsPanel({
     test_results: "",
   });
   const [msg, setMsg] = useState<string | null>(null);
+  const [subErrs, setSubErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const loadSubs = () => {
@@ -53,7 +55,16 @@ export function DashboardSubmissionsPanel({
 
   useEffect(() => {
     loadSubs();
-  }, [reg.id]);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") loadSubs();
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [reg.id, reg.selection_status, reg.selection_paid_amount]);
 
   const selFee = reg.selection_fee_inr ?? 0;
   const selPaid = reg.selection_paid_amount ?? 0;
@@ -65,8 +76,26 @@ export function DashboardSubmissionsPanel({
       reg.selection_status === "WINNER") &&
     !selDue;
 
+  const validateRound = (roundNumber: 1 | 2): boolean => {
+    const errs: Record<string, string> = {};
+    if (roundNumber === 1) {
+      if (r1.title.trim().length < 3) errs.r1_title = "Solution title must be at least 3 characters.";
+      if (!HTTP_URL_RE.test(r1.pitch_url.trim())) errs.r1_pitch_url = "Enter a valid https:// or http:// URL.";
+      if (r1.summary.trim().length < 20) errs.r1_summary = "Summary must be at least 20 characters.";
+    } else {
+      if (r2.title.trim().length < 3) errs.r2_title = "Prototype title must be at least 3 characters.";
+      if (!HTTP_URL_RE.test(r2.repo_url.trim())) errs.r2_repo_url = "Enter a valid https:// or http:// repository URL.";
+      if (!HTTP_URL_RE.test(r2.demo_video_url.trim())) errs.r2_demo_video_url = "Enter a valid https:// or http:// demo video URL.";
+      if (r2.live_url.trim() && !HTTP_URL_RE.test(r2.live_url.trim())) errs.r2_live_url = "Enter a valid https:// or http:// live URL.";
+      if (r2.summary.trim().length < 20) errs.r2_summary = "Summary must be at least 20 characters.";
+    }
+    setSubErrs(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const submitRound = async (roundNumber: 1 | 2, e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateRound(roundNumber)) return;
     setBusy(true);
     setMsg(null);
     try {
@@ -133,9 +162,10 @@ export function DashboardSubmissionsPanel({
             type="button"
             disabled={busy}
             onClick={handlePaySelectionFee}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-60"
           >
-            <CreditCard className="h-4 w-4" /> Pay Remaining Fee (₹{selFee - selPaid})
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+            {busy ? "Processing Payment..." : `Pay Remaining Fee (₹${selFee - selPaid})`}
           </button>
         </div>
       )}
@@ -167,39 +197,60 @@ export function DashboardSubmissionsPanel({
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                required
-                maxLength={200}
-                placeholder="Solution Title *"
-                value={r1.title}
-                onChange={(e) => setR1({ ...r1, title: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-              <input
-                required
-                type="url"
-                maxLength={500}
-                placeholder="Pitch Deck / Document URL (https://...) *"
-                value={r1.pitch_url}
-                onChange={(e) => setR1({ ...r1, pitch_url: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
+              <div>
+                <input
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  placeholder="Solution Title *"
+                  value={r1.title}
+                  onChange={(e) => {
+                    setR1({ ...r1, title: e.target.value });
+                    if (subErrs.r1_title) setSubErrs({ ...subErrs, r1_title: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r1_title && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_title}</p>}
+              </div>
+              <div>
+                <input
+                  required
+                  type="url"
+                  maxLength={500}
+                  placeholder="Pitch Deck / Document URL (https://...) *"
+                  value={r1.pitch_url}
+                  onChange={(e) => {
+                    setR1({ ...r1, pitch_url: e.target.value });
+                    if (subErrs.r1_pitch_url) setSubErrs({ ...subErrs, r1_pitch_url: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_pitch_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r1_pitch_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_pitch_url}</p>}
+              </div>
             </div>
-            <textarea
-              required
-              rows={3}
-              maxLength={5000}
-              placeholder="Solution Summary & Architecture Approach *"
-              value={r1.summary}
-              onChange={(e) => setR1({ ...r1, summary: e.target.value })}
-              className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-            />
+            <div>
+              <textarea
+                required
+                minLength={20}
+                rows={3}
+                maxLength={5000}
+                placeholder="Solution Summary & Architecture Approach (min 20 chars) *"
+                value={r1.summary}
+                onChange={(e) => {
+                  setR1({ ...r1, summary: e.target.value });
+                  if (subErrs.r1_summary) setSubErrs({ ...subErrs, r1_summary: "" });
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+              />
+              {subErrs.r1_summary && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_summary}</p>}
+            </div>
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-60"
             >
-              <Send className="h-3.5 w-3.5" /> {s1 ? "Update Round 1 Pitch" : "Submit Round 1 Pitch"}
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              {busy ? "Submitting..." : s1 ? "Update Round 1 Pitch" : "Submit Round 1 Pitch"}
             </button>
           </>
         )}

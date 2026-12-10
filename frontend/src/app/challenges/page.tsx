@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { TiltCard } from "@/components/ui/TiltCard";
 import { FALLBACK_CHALLENGES, FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
 import { Challenge, ChallengeCategory, EventConfig } from "@/types";
 import { ArrowRight, Check, Search, X } from "lucide-react";
@@ -19,11 +20,23 @@ export default function ChallengesPage() {
   const [page, setPage] = useState<number>(1);
 
   useEffect(() => {
-    fetchCurrentEvent().then((d) => {
-      setEvent(d.event);
-      setChallenges(d.challenges);
-      setCategories(d.categories || []);
-    });
+    const load = () => {
+      fetchCurrentEvent().then((d) => {
+        setEvent(d.event);
+        setChallenges(d.challenges);
+        setCategories(d.categories || []);
+      });
+    };
+    load();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
   }, []);
 
   const categoryCounts = useMemo(() => {
@@ -166,16 +179,10 @@ export default function ChallengesPage() {
             {paginatedChallenges.map((ch) => {
               const accent = ch.accent_color || "#00D4FF";
               return (
-                <div
+                <TiltCard
                   key={ch.slug}
-                  className="glass-panel group relative flex flex-col justify-between overflow-hidden rounded-2xl p-6 transition hover:-translate-y-1 hover:border-white/25"
+                  className="glass-panel group relative flex flex-col justify-between overflow-hidden rounded-2xl p-6"
                 >
-                  {/* Clean accent top bar instead of icons */}
-                  <div
-                    className="absolute inset-x-0 top-0 h-1"
-                    style={{ background: `linear-gradient(90deg, ${accent}, #4263FF)` }}
-                  />
-
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
@@ -223,7 +230,7 @@ export default function ChallengesPage() {
                       Register Track
                     </Link>
                   </div>
-                </div>
+                </TiltCard>
               );
             })}
           </div>

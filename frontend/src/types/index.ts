@@ -4,8 +4,14 @@ export interface RegistrationTier {
   code: string;
   label: string;
   team_size: number;
+  base_fee_inr?: number;
+  gst_amount_inr?: number;
   fee_inr: number;
+  initial_base_fee_inr?: number;
+  initial_gst_inr?: number;
   initial_fee_inr?: number;
+  selection_base_fee_inr?: number;
+  selection_gst_inr?: number;
   selection_fee_inr?: number;
   description: string;
   is_active: boolean;
@@ -118,6 +124,7 @@ export interface EventConfig {
   tagline: string;
   description: string;
   is_registration_open: boolean;
+  payment_approval_required?: boolean;
   registration_capacity?: number | null;
   registration_deadline?: string | null;
   event_start_date?: string | null;
@@ -126,6 +133,7 @@ export interface EventConfig {
   solo_fee_inr: number;
   team2_fee_inr: number;
   team4_fee_inr: number;
+  gst_rate_percent?: number;
   registration_tiers?: RegistrationTier[];
   timeline?: TimelineStage[];
   prize_pool_total_inr: number;
@@ -252,14 +260,41 @@ export interface Registration {
   team_name?: string;
   team_leader_email: string;
   total_amount: number;
+  gst_rate_percent?: number;
+  initial_base_fee_inr?: number;
+  initial_gst_inr?: number;
   initial_fee_inr?: number;
+  selection_base_fee_inr?: number;
+  selection_gst_inr?: number;
   selection_fee_inr?: number;
   initial_paid_amount?: number;
   selection_paid_amount?: number;
   selection_status?: string;
   currency: string;
-  registration_status: "DRAFT" | "PENDING_PAYMENT" | "PAYMENT_PROCESSING" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
+  registration_status:
+    | "DRAFT"
+    | "UNDER_REVIEW"
+    | "PAYMENT_ELIGIBLE"
+    | "PENDING_PAYMENT"
+    | "PAYMENT_PROCESSING"
+    | "PAYMENT_EXPIRED"
+    | "WAITLISTED"
+    | "REJECTED"
+    | "CONFIRMED"
+    | "CANCELLED"
+    | "EXPIRED";
   payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";
+  payment_readiness?: "SELF_OR_TEAM" | "REIMBURSEMENT" | "NEED_WAIVER" | string;
+  fee_commitment_accepted?: boolean;
+  intent_score?: number;
+  willing_to_pay?: "PENDING" | "YES" | "NO" | string;
+  willingness_note?: string;
+  willingness_requested_at?: string | null;
+  willingness_responded_at?: string | null;
+  payment_unlocked?: boolean;
+  payment_unlocked_at?: string | null;
+  payment_due_at?: string | null;
+  admin_decision_note?: string;
   confirmed_at?: string;
   created_at: string;
   participants?: Participant[];

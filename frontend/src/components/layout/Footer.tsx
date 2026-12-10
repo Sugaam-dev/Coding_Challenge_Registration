@@ -76,7 +76,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-8 text-xs text-[#AAB4C8] sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} PMRG Solutions. PMRG Code for Society Challenge.</p>
+          <p>© {new Date().getFullYear()} PMRG Solutions. All-India Innovation Code Challenge.</p>
           <p>All event dates, venue details, and proposed prize pools remain subject to official announcements.</p>
         </div>
       </div>

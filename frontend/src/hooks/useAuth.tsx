@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState } from "react";
+import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { User } from "@/types";
@@ -21,6 +22,7 @@ const AuthContext = createContext<AuthContextValue>({
 
 function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
+  const router = useRouter();
 
   const { data: user, isLoading, refetch } = useQuery<User | null>({
     queryKey: ["auth", "me"],
@@ -43,7 +45,8 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     await apiFetch("/auth/logout", { method: "POST", skipRefresh: true }).catch(() => {});
     qc.setQueryData(["auth", "me"], null);
-    await qc.invalidateQueries({ queryKey: ["registrations"] });
+    qc.removeQueries({ queryKey: ["registrations"] });
+    router.replace("/");
   };
 
   return (

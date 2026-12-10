@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Component, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 
 interface HubNode {
@@ -33,6 +34,20 @@ function latLonToVec3(lat: number, lon: number, radius: number): THREE.Vector3 {
   return new THREE.Vector3(x, y, z);
 }
 
+class GlobeErrorBoundary extends Component<{ fallback: React.ReactNode; children: React.ReactNode }, { hasError: boolean }> {
+  constructor(props: { fallback: React.ReactNode; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
 function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
   const groupRef = useRef<THREE.Group>(null);
   const radius = 2.05;
@@ -45,7 +60,7 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
     []
   );
 
-  const arcs = useMemo(() => {
+  const arcArrays = useMemo(() => {
     const pairs: [number, number][] = [
       [0, 1], [0, 2], [0, 5], [1, 2], [2, 4], [2, 3], [3, 5], [1, 6], [7, 0], [5, 8], [2, 9],
     ];
@@ -54,7 +69,8 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
       const end = hubPositions[b].pos;
       const mid = start.clone().add(end).multiplyScalar(0.5).normalize().multiplyScalar(radius + 0.35);
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-      return curve.getPoints(28);
+      const pts = curve.getPoints(28);
+      return new Float32Array(pts.flatMap((p) => [p.x, p.y, p.z]));
     });
   }, [hubPositions]);
 
@@ -71,21 +87,19 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
     return arr;
   }, []);
 
-  useFrame((state, delta) => {
-    if (!groupRef.current || reducedMotion) return;
-    groupRef.current.rotation.y += delta * 0.14;
-    groupRef.current.rotation.x = THREE.MathUtils.lerp(
-      groupRef.current.rotation.x,
-      0.28 + state.pointer.y * 0.08,
-      0.04
-    );
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+    const speed = reducedMotion ? 0.12 : 0.28;
+    groupRef.current.rotation.y += Math.min(delta, 0.1) * speed;
   });
 
   return (
     <>
-      <ambientLight intensity={0.6} />
-      <pointLight position={[6, 5, 6]} intensity={2.2} color="#00D4FF" />
-      <pointLight position={[-6, -4, -4]} intensity={1.4} color="#8B5CF6" />
+      <ambientLight intensity={0.7} />
+      <pointLight position={[6, 5, 6]} intensity={2.4} color="#00D4FF" />
+      <pointLight position={[-6, -4, -4]} intensity={1.5} color="#8B5CF6" />
+
+      <OrbitControls enableZoom={false} enablePan={false} enableDamping dampingFactor={0.06} rotateSpeed={0.7} />
 
       <group ref={groupRef} rotation={[0.28, initialRotY, 0.08]}>
         {/* Core Digital Sphere */}
@@ -93,50 +107,47 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
           <sphereGeometry args={[radius, 40, 40]} />
           <meshStandardMaterial
             color="#0B142C"
-            roughness={0.5}
-            metalness={0.4}
-            emissive="#12214A"
-            emissiveIntensity={0.45}
+            roughness={0.45}
+            metalness={0.45}
+            emissive="#14285A"
+            emissiveIntensity={0.5}
           />
         </mesh>
 
         {/* Latitude/Longitude Wireframe Shell */}
         <mesh>
           <sphereGeometry args={[radius + 0.015, 28, 28]} />
-          <meshBasicMaterial color="#4263FF" wireframe transparent opacity={0.22} />
+          <meshBasicMaterial color="#4263FF" wireframe transparent opacity={0.26} />
         </mesh>
 
         {/* India Tech Hub Nodes */}
         {hubPositions.map((hub) => (
           <group key={hub.name} position={hub.pos}>
             <mesh>
-              <sphereGeometry args={[0.045, 12, 12]} />
+              <sphereGeometry args={[0.048, 12, 12]} />
               <meshBasicMaterial color={hub.color} />
             </mesh>
             <mesh>
-              <sphereGeometry args={[0.09, 12, 12]} />
-              <meshBasicMaterial color={hub.color} transparent opacity={0.25} />
+              <sphereGeometry args={[0.095, 12, 12]} />
+              <meshBasicMaterial color={hub.color} transparent opacity={0.28} />
             </mesh>
           </group>
         ))}
 
         {/* Network Connection Arcs */}
-        {arcs.map((pts, idx) => (
+        {arcArrays.map((arr, idx) => (
           <line key={idx}>
             <bufferGeometry>
-              <bufferAttribute
-                attach="attributes-position"
-                args={[new Float32Array(pts.flatMap((p) => [p.x, p.y, p.z])), 3]}
-              />
+              <bufferAttribute attach="attributes-position" args={[arr, 3]} />
             </bufferGeometry>
-            <lineBasicMaterial color={idx % 2 === 0 ? "#00D4FF" : "#8B5CF6"} transparent opacity={0.6} />
+            <lineBasicMaterial color={idx % 2 === 0 ? "#00D4FF" : "#8B5CF6"} transparent opacity={0.65} />
           </line>
         ))}
 
         {/* Orbital Ring */}
         <mesh rotation={[Math.PI / 2.4, 0.2, 0]}>
-          <torusGeometry args={[2.55, 0.012, 8, 96]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.35} />
+          <torusGeometry args={[2.55, 0.014, 8, 96]} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.4} />
         </mesh>
       </group>
 
@@ -145,7 +156,7 @@ function GlobeScene({ reducedMotion }: { reducedMotion: boolean }) {
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[particlePositions, 3]} />
         </bufferGeometry>
-        <pointsMaterial size={0.03} color="#AAB4C8" transparent opacity={0.55} />
+        <pointsMaterial size={0.032} color="#AAB4C8" transparent opacity={0.6} />
       </points>
     </>
   );
@@ -155,8 +166,7 @@ function ResponsiveCamera() {
   const { camera, size } = useThree();
   useEffect(() => {
     const aspect = size.width / Math.max(size.height, 1);
-    // Keep the 2.55-radius orbital ring + particles 100% inside the frustum on any aspect ratio.
-    const zDist = Math.max(7.8, 7.8 / Math.min(aspect, 1));
+    const zDist = Math.max(7.6, 7.6 / Math.min(aspect, 1));
     camera.position.set(0, 0, zDist);
     camera.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
@@ -167,14 +177,14 @@ function WebGLFallback() {
   return (
     <div className="relative flex h-full min-h-[280px] w-full items-center justify-center py-4">
       <div className="relative h-60 w-60 rounded-full border border-[#00D4FF]/30 bg-gradient-to-br from-[#4263FF]/20 via-[#0E162B] to-[#8B5CF6]/20 shadow-[0_0_90px_rgba(0,212,255,0.22)] sm:h-72 sm:w-72 2xl:h-80 2xl:w-80">
-        <div className="absolute inset-4 rounded-full border border-dashed border-[#4263FF]/40" />
+        <div className="absolute inset-4 rounded-full border border-dashed border-[#4263FF]/40 animate-spin" style={{ animationDuration: "24s" }} />
         <div className="absolute inset-10 rounded-full border border-[#00D4FF]/30" />
         <div className="flex h-full flex-col items-center justify-center px-6 text-center">
           <span className="text-xs font-semibold uppercase tracking-[0.25em] text-[#00D4FF]">
             All-India Network
           </span>
           <span className="mt-2 text-lg font-bold text-white">Connected Innovation</span>
-          <span className="mt-1 text-xs text-[#AAB4C8]">30 Days • 4 Civic Challenges</span>
+          <span className="mt-1 text-xs text-[#AAB4C8]">All-India Innovation Code Challenge</span>
         </div>
       </div>
     </div>
@@ -188,7 +198,10 @@ export function IndiaGlobe() {
   useEffect(() => {
     try {
       const canvas = document.createElement("canvas");
-      const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+      const gl =
+        canvas.getContext("webgl2") ||
+        canvas.getContext("webgl") ||
+        canvas.getContext("experimental-webgl");
       if (!gl) setWebglReady(false);
     } catch {
       setWebglReady(false);
@@ -207,15 +220,27 @@ export function IndiaGlobe() {
 
   return (
     <div className="relative mx-auto flex w-full max-w-[540px] flex-col items-center 2xl:max-w-[620px] min-[2200px]:max-w-[700px]">
-      <div className="relative h-[300px] w-full sm:h-[400px] lg:h-[460px] 2xl:h-[520px] min-[2200px]:h-[600px]">
+      <div className="relative h-[300px] w-full cursor-grab active:cursor-grabbing sm:h-[400px] lg:h-[460px] 2xl:h-[520px] min-[2200px]:h-[600px]">
         <div className="pointer-events-none absolute inset-6 rounded-full bg-radial from-[#4263FF]/20 via-transparent to-transparent blur-3xl" />
-        <Canvas camera={{ position: [0, 0, 7.8], fov: 42 }} dpr={[1, 1.75]}>
-          <ResponsiveCamera />
-          <GlobeScene reducedMotion={reducedMotion} />
-        </Canvas>
+        <GlobeErrorBoundary fallback={<WebGLFallback />}>
+          <Canvas
+            camera={{ position: [0, 0, 7.6], fov: 42 }}
+            dpr={[1, 1.75]}
+            gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+            onCreated={({ gl }) => {
+              gl.domElement.addEventListener("webglcontextlost", (e) => {
+                e.preventDefault();
+                setWebglReady(false);
+              });
+            }}
+          >
+            <ResponsiveCamera />
+            <GlobeScene reducedMotion={reducedMotion} />
+          </Canvas>
+        </GlobeErrorBoundary>
       </div>
       <div className="pointer-events-none mt-1 rounded-full border border-white/10 bg-[#080D1B]/80 px-3.5 py-1 text-center text-[10px] font-medium tracking-wider text-[#AAB4C8] backdrop-blur sm:text-[11px]">
-        LIVE INDIA INNOVATION MESH • INTERACTIVE 3D
+        LIVE INDIA INNOVATION MESH • DRAG TO ROTATE
       </div>
     </div>
   );

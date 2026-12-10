@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   Download,
@@ -26,6 +27,7 @@ import {
   FALLBACK_EVENT,
   fetchCurrentEvent,
   getActiveRegistrationTiers,
+  getTierFeeBreakdown,
   trackAnalyticsEvent,
 } from "@/services/eventService";
 import {
@@ -86,6 +88,8 @@ export function RegistrationWizard() {
     terms: false,
     privacy: false,
   });
+  const [paymentReadiness, setPaymentReadiness] = useState<"SELF_OR_TEAM" | "REIMBURSEMENT" | "NEED_WAIVER">("SELF_OR_TEAM");
+  const [feeCommitmentAccepted, setFeeCommitmentAccepted] = useState(false);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, Record<string, string>>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -101,6 +105,24 @@ export function RegistrationWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [expandedChallenge, setExpandedChallenge] = useState<string | null>(null);
+
+  const approvalRequired = event.payment_approval_required ?? true;
+  const stepLabels = useMemo(
+    () =>
+      approvalRequired
+        ? [
+            "Registration Type",
+            "Challenge",
+            "Team Leader",
+            "Team Members",
+            "Team Info",
+            "Review & Intent",
+            "Payment Gate",
+            "Application Status",
+          ]
+        : STEP_LABELS,
+    [approvalRequired]
+  );
 
   // Sync URL pre-selections
   useEffect(() => {
@@ -148,19 +170,21 @@ export function RegistrationWizard() {
       phone: prev.phone || user.phone || "",
     }));
 
-    // Check existing confirmed or pending registration first
+    // Check existing registration state
     apiFetch<{ registrations: Registration[] }>("/registrations/me")
       .then((res) => {
         const list = res.registrations || [];
-        const confirmed = list.find((r) => r.registration_status === "CONFIRMED");
-        if (confirmed) {
-          setPendingReg(confirmed);
-          setActivePayment(confirmed.payments?.[0] || null);
+        const terminalOrReview = list.find((r) =>
+          ["CONFIRMED", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_EXPIRED", "REJECTED"].includes(r.registration_status)
+        );
+        if (terminalOrReview) {
+          setPendingReg(terminalOrReview);
+          setActivePayment(terminalOrReview.payments?.[0] || null);
           setStep(8);
           return;
         }
-        const pending = list.find(
-          (r) => r.registration_status === "PENDING_PAYMENT" || r.registration_status === "PAYMENT_PROCESSING"
+        const pending = list.find((r) =>
+          ["PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING"].includes(r.registration_status)
         );
         if (pending) {
           setPendingReg(pending);
@@ -185,6 +209,27 @@ export function RegistrationWizard() {
     return selectedTier?.initial_fee_inr ?? selectedTier?.fee_inr ?? event.team2_fee_inr;
   }, [selectedTier, event.team2_fee_inr]);
 
+  const feeBreakdown = useMemo(() => {
+    const gstRate = event.gst_rate_percent ?? 18;
+    if (selectedTier) {
+      return getTierFeeBreakdown(selectedTier, gstRate);
+    }
+    return getTierFeeBreakdown(
+      {
+        code: regType,
+        label: regType,
+        team_size: 1,
+        fee_inr: totalFee,
+        initial_fee_inr: totalFee,
+        selection_fee_inr: 0,
+        description: "",
+        is_active: true,
+        sort_order: 1,
+      },
+      gstRate
+    );
+  }, [selectedTier, event.gst_rate_percent, regType, totalFee]);
+
   const selectedChallenge = useMemo(
     () => challenges.find((c) => c.slug === challengeSlug) || challenges[0],
     [challenges, challengeSlug]
@@ -206,6 +251,8 @@ export function RegistrationWizard() {
             leader,
             members,
             teamInfo,
+            paymentReadiness,
+            feeCommitmentAccepted,
           },
         }),
       });
@@ -225,6 +272,8 @@ export function RegistrationWizard() {
     if (p.leader) setLeader(p.leader);
     if (Array.isArray(p.members)) setMembers(p.members);
     if (p.teamInfo) setTeamInfo(p.teamInfo);
+    if (p.paymentReadiness) setPaymentReadiness(p.paymentReadiness);
+    if (typeof p.feeCommitmentAccepted === "boolean") setFeeCommitmentAccepted(p.feeCommitmentAccepted);
     setStep(Math.min(Math.max(resumableDraft.current_step || 1, 1), 6));
     setResumableDraft(null);
     setDraftStatusMsg("Saved draft restored");
@@ -333,6 +382,10 @@ export function RegistrationWizard() {
 
   const handleSubmitForPayment = async () => {
     setGlobalError(null);
+    if (!feeCommitmentAccepted) {
+      setGlobalError("Please acknowledge the fee readiness commitment before submitting.");
+      return;
+    }
     if (!consent.accurate || !consent.rules || !consent.terms || !consent.privacy) {
       setGlobalError("Please review and accept all four mandatory consent checkboxes.");
       return;
@@ -350,6 +403,8 @@ export function RegistrationWizard() {
           challenge_slug: challengeSlug,
           team_info: teamInfo,
           participants,
+          payment_readiness: paymentReadiness,
+          fee_commitment_accepted: feeCommitmentAccepted,
           consent_accurate: consent.accurate,
           consent_rules: consent.rules,
           consent_terms: consent.terms,
@@ -358,7 +413,12 @@ export function RegistrationWizard() {
       });
       setPendingReg(regRes.registration);
 
-      if (regRes.registration.registration_status === "CONFIRMED") {
+      const st = regRes.registration.registration_status;
+      if (["CONFIRMED", "UNDER_REVIEW", "WAITLISTED"].includes(st)) {
+        trackAnalyticsEvent("registration_completed", {
+          challenge_slug: regRes.registration.challenge_slug,
+          registration_type: regRes.registration.registration_type,
+        });
         setStep(8);
         return;
       }
@@ -447,7 +507,7 @@ export function RegistrationWizard() {
       <div className="mb-8">
         <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
           <span className="font-bold uppercase tracking-wider text-[#00D4FF]">
-            Step {step} of 8 — {STEP_LABELS[step - 1]}
+            Step {step} of 8 — {stepLabels[step - 1]}
           </span>
           <span className="flex items-center gap-2">
             {savingDraft && <Loader2 className="h-3 w-3 animate-spin text-[#00D4FF]" />}
@@ -455,7 +515,7 @@ export function RegistrationWizard() {
           </span>
         </div>
         <div className="mt-3 grid grid-cols-8 gap-1.5">
-          {STEP_LABELS.map((lbl, idx) => {
+          {stepLabels.map((lbl, idx) => {
             const sNum = idx + 1;
             const active = sNum <= step;
             return (
@@ -526,6 +586,8 @@ export function RegistrationWizard() {
               <div className="grid gap-5 md:grid-cols-3">
                 {activeTiers.map((tier) => {
                   const selected = regType === tier.code;
+                  const gstRate = event.gst_rate_percent ?? 18;
+                  const b = getTierFeeBreakdown(tier, gstRate);
                   return (
                     <button
                       type="button"
@@ -533,8 +595,8 @@ export function RegistrationWizard() {
                       onClick={() => setRegType(tier.code)}
                       className={`text-left rounded-2xl p-6 transition ${
                         selected
-                          ? "border-2 border-[#00D4FF] bg-[#132044] shadow-xl shadow-[#00D4FF]/10"
-                          : "glass-panel hover:border-white/30"
+                          ? "card-3d border-2 border-[#00D4FF] bg-[#132044] shadow-xl shadow-[#00D4FF]/15"
+                          : "glass-panel card-3d hover:border-white/30"
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -544,11 +606,16 @@ export function RegistrationWizard() {
                         </span>
                       </div>
                       <p className="mt-4 text-3xl font-extrabold text-white">
-                        ₹{formatINR(tier.initial_fee_inr ?? tier.fee_inr)}
+                        ₹{formatINR(b.initTotal)}
                       </p>
-                      {(tier.selection_fee_inr ?? 0) > 0 && (
+                      {b.initTotal > 0 && b.initGST > 0 && (
+                        <p className="mt-0.5 text-[11px] text-[#AAB4C8]">
+                          Base ₹{formatINR(b.initBase)} + {gstRate}% GST (₹{formatINR(b.initGST)})
+                        </p>
+                      )}
+                      {b.selTotal > 0 && (
                         <p className="mt-1 text-[11px] font-medium text-[#00D4FF]">
-                          + ₹{formatINR(tier.selection_fee_inr!)} after Round 1 selection
+                          + ₹{formatINR(b.selTotal)} ({b.selGST > 0 ? `incl. ${gstRate}% GST` : "no GST"}) after Round 1 selection
                         </p>
                       )}
                       <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{tier.description}</p>
@@ -839,13 +906,19 @@ export function RegistrationWizard() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#AAB4C8]">
-                    Short Description of Technical Interests (optional)
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-medium text-[#AAB4C8]">
+                      Initial Solution Approach / Technical Interests (recommended 40+ characters)
+                    </label>
+                    <span className="text-[11px] text-[#AAB4C8]">
+                      {(teamInfo.technical_interests || "").trim().length} chars
+                    </span>
+                  </div>
                   <textarea
                     rows={3}
                     value={teamInfo.technical_interests || ""}
                     onChange={(e) => setTeamInfo({ ...teamInfo, technical_interests: e.target.value })}
+                    placeholder="Briefly describe the architecture or prototype plan your team intends to build for the selected problem..."
                     className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
                   />
                 </div>
@@ -889,7 +962,16 @@ export function RegistrationWizard() {
                   </div>
                   <p className="text-[#AAB4C8]">Team Name: <strong className="text-white">{teamInfo.team_name || leader.full_name}</strong></p>
                   <p className="text-[#AAB4C8]">Team Leader: <strong className="text-white">{leader.full_name} ({leader.email})</strong></p>
-                  <p className="text-xl font-extrabold text-[#00D4FF] pt-1">Total Fee: ₹{formatINR(totalFee)}</p>
+                  <div className="pt-1">
+                    <p className="text-xl font-extrabold text-[#00D4FF]">
+                      Total Payable: ₹{formatINR(feeBreakdown.initTotal)}
+                    </p>
+                    {feeBreakdown.initGST > 0 && (
+                      <p className="text-xs text-[#AAB4C8]">
+                        Includes ₹{formatINR(feeBreakdown.initBase)} Base + {feeBreakdown.gstRate}% GST (₹{formatINR(feeBreakdown.initGST)})
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -924,6 +1006,80 @@ export function RegistrationWizard() {
                 </div>
               </div>
 
+              {/* Fee Readiness & Intent */}
+              <div className="glass-panel rounded-2xl p-6 space-y-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                      Fee Readiness & Activation Flow
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#AAB4C8]">
+                      {approvalRequired
+                        ? `No payment is collected now. If our organizing panel unlocks your cohort, the Round 1 fee (₹${formatINR(totalFee)}) becomes payable within the announced window.`
+                        : `Your registration requires ₹${formatINR(totalFee)} checkout in the next step.`}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-white">How will your squad cover the fee if unlocked?</p>
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    {[
+                      {
+                        val: "SELF_OR_TEAM" as const,
+                        title: "Self / Team Funded",
+                        sub: "Ready to pay directly via UPI, Card, or NetBanking when unlocked.",
+                      },
+                      {
+                        val: "REIMBURSEMENT" as const,
+                        title: "College / Employer Sponsored",
+                        sub: "Will complete payment upon selection approval.",
+                      },
+                      {
+                        val: "NEED_WAIVER" as const,
+                        title: "Need Concession Review",
+                        sub: "Request organizer review for fee waiver if eligible.",
+                      },
+                    ].map((opt) => {
+                      const active = paymentReadiness === opt.val;
+                      return (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setPaymentReadiness(opt.val)}
+                          className={`rounded-xl border p-3.5 text-left transition ${
+                            active
+                              ? "border-[#00D4FF] bg-[#00D4FF]/10 text-white"
+                              : "border-white/10 bg-[#080D1B]/60 text-[#AAB4C8] hover:border-white/25"
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-white">{opt.title}</p>
+                          <p className="mt-1 text-[11px] leading-relaxed text-[#AAB4C8]">{opt.sub}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-3 cursor-pointer rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-3.5 text-[#D8E2F8] hover:text-white">
+                  <input
+                    type="checkbox"
+                    checked={feeCommitmentAccepted}
+                    onChange={(e) => setFeeCommitmentAccepted(e.target.checked)}
+                    className="mt-1 h-4 w-4 rounded border-white/30 bg-[#080D1B] accent-[#00D4FF]"
+                  />
+                  <span className="text-xs leading-relaxed">
+                    I acknowledge the participation fee is <strong>₹{formatINR(totalFee)}</strong>
+                    {(selectedTier?.selection_fee_inr ?? 0) > 0
+                      ? ` for Round 1 (+ ₹${formatINR(selectedTier!.selection_fee_inr!)} only if shortlisted for Round 2)`
+                      : ""}
+                    {approvalRequired
+                      ? ", and that no fee is charged today — payment unlocks only after organizer shortlisting & fee confirmation within the announced window."
+                      : ", and proceed to secure online checkout."}
+                  </span>
+                </label>
+              </div>
+
               {/* Un-preselected Mandatory Consent Checkboxes */}
               <div className="glass-panel rounded-2xl p-6 space-y-3 text-sm">
                 <p className="text-xs font-bold uppercase tracking-wider text-white">Mandatory Declarations</p>
@@ -951,7 +1107,13 @@ export function RegistrationWizard() {
                 onClick={handleSubmitForPayment}
                 className="w-full rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] py-3.5 text-sm font-bold text-white shadow-xl shadow-[#4263FF]/30 disabled:opacity-50"
               >
-                {submitting ? "Preparing Checkout..." : `Proceed to Checkout — ₹${formatINR(totalFee)}`}
+                {submitting
+                  ? approvalRequired
+                    ? "Submitting Application..."
+                    : "Preparing Checkout..."
+                  : approvalRequired
+                    ? `Submit Application for Review (Fee ₹${formatINR(totalFee)} if unlocked)`
+                    : `Proceed to Checkout — ₹${formatINR(totalFee)}`}
               </button>
             </div>
           )}
@@ -1020,7 +1182,45 @@ export function RegistrationWizard() {
                   </div>
                 )}
 
-                {IS_DEV_MODE ? (
+                {pendingReg.payment_due_at && (
+                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-4 py-2.5 text-xs text-[#D8E2F8]">
+                    <Clock className="h-4 w-4 shrink-0 text-[#00D4FF]" />
+                    <span>
+                      Payment window closes:{" "}
+                      <strong className="text-white">
+                        {new Date(pendingReg.payment_due_at).toLocaleString("en-IN", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+
+                {!activePayment ? (
+                  <div className="mt-6 rounded-2xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 p-5">
+                    <p className="text-sm font-bold text-white">Your payment access is unlocked!</p>
+                    <p className="mt-1 text-xs text-[#AAB4C8]">
+                      Generate your payment order below or continue checkout directly in your Participant Dashboard.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleCreateRetryOrder}
+                        className="rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {submitting ? "Generating Order..." : "Generate Payment Order"}
+                      </button>
+                      <Link
+                        href="/dashboard"
+                        className="rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/5"
+                      >
+                        Go to Dashboard
+                      </Link>
+                    </div>
+                  </div>
+                ) : IS_DEV_MODE ? (
                   <div className="mt-6 rounded-2xl border border-[#4263FF]/40 bg-[#4263FF]/10 p-5">
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                       <CreditCard className="h-4 w-4 text-[#00D4FF]" />
@@ -1084,71 +1284,141 @@ export function RegistrationWizard() {
             </div>
           )}
 
-          {/* STEP 8 — CONFIRMED */}
+          {/* STEP 8 — CONFIRMED OR UNDER REVIEW STATUS */}
           {step === 8 && pendingReg && (
-            <div className="glass-panel rounded-2xl p-6 sm:p-10 space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-6">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4" /> Payment Verified & Confirmed
-                  </span>
-                  <h1 className="mt-3 text-3xl font-extrabold text-white">Registration Confirmed!</h1>
-                  <p className="mt-1 text-sm text-[#AAB4C8]">
-                    Your squad is officially registered for {event.name}.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#00D4FF]/40 bg-[#080D1B] p-4 text-right">
-                  <p className="text-[11px] uppercase tracking-wider text-[#AAB4C8]">Registration ID</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="font-mono text-lg font-extrabold text-[#00D4FF]">
-                      {pendingReg.registration_code}
+            pendingReg.registration_status === "CONFIRMED" ? (
+              <div className="glass-panel rounded-2xl p-6 sm:p-10 space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-6">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4" /> Payment Verified & Confirmed
                     </span>
-                    <button
-                      type="button"
-                      onClick={copyRegistrationId}
-                      className="rounded-lg border border-white/15 p-1.5 text-[#AAB4C8] hover:text-white"
-                      title="Copy Registration ID"
-                    >
-                      {copiedId ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-                    </button>
+                    <h1 className="mt-3 text-3xl font-extrabold text-white">Registration Confirmed!</h1>
+                    <p className="mt-1 text-sm text-[#AAB4C8]">
+                      Your squad is officially registered for {event.name}.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#00D4FF]/40 bg-[#080D1B] p-4 text-right">
+                    <p className="text-[11px] uppercase tracking-wider text-[#AAB4C8]">Registration ID</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="font-mono text-lg font-extrabold text-[#00D4FF]">
+                        {pendingReg.registration_code}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={copyRegistrationId}
+                        className="rounded-lg border border-white/15 p-1.5 text-[#AAB4C8] hover:text-white"
+                        title="Copy Registration ID"
+                      >
+                        {copiedId ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="grid gap-4 sm:grid-cols-3 text-sm">
-                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Selected Challenge</p>
-                  <p className="mt-1 font-bold text-white">{pendingReg.challenge_sector}: {pendingReg.challenge_title}</p>
+                <div className="grid gap-4 sm:grid-cols-3 text-sm">
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                    <p className="text-xs text-[#AAB4C8]">Selected Challenge</p>
+                    <p className="mt-1 font-bold text-white">{pendingReg.challenge_sector}: {pendingReg.challenge_title}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                    <p className="text-xs text-[#AAB4C8]">Team / Type</p>
+                    <p className="mt-1 font-bold text-white">{pendingReg.team_name || "Solo"} ({pendingReg.team_size} member{pendingReg.team_size > 1 ? "s" : ""})</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                    <p className="text-xs text-[#AAB4C8]">Amount Paid</p>
+                    <p className="mt-1 font-bold text-emerald-300">
+                      ₹{formatINR(pendingReg.total_amount)} • {activePayment?.transaction_id || "Verified"}
+                    </p>
+                  </div>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Team / Type</p>
-                  <p className="mt-1 font-bold text-white">{pendingReg.team_name || "Solo"} ({pendingReg.team_size} member{pendingReg.team_size > 1 ? "s" : ""})</p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Amount Paid</p>
-                  <p className="mt-1 font-bold text-emerald-300">
-                    ₹{formatINR(pendingReg.total_amount)} • {activePayment?.transaction_id || "Verified"}
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex flex-wrap gap-4 pt-2">
-                <a
-                  href={`${getApiBaseUrl()}/registrations/${pendingReg.id}/pdf`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-sm font-bold text-white"
-                >
-                  <Download className="h-4 w-4" /> Download Confirmation PDF
-                </a>
-                <Link
-                  href="/dashboard"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white hover:bg-white/5"
-                >
-                  Open Participant Dashboard <ArrowRight className="h-4 w-4" />
-                </Link>
+                <div className="flex flex-wrap gap-4 pt-2">
+                  <a
+                    href={`${getApiBaseUrl()}/registrations/${pendingReg.id}/pdf`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-sm font-bold text-white"
+                  >
+                    <Download className="h-4 w-4" /> Download Official Invoice PDF
+                  </a>
+                  <Link
+                    href="/dashboard"
+                    className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white hover:bg-white/5"
+                  >
+                    Open Participant Dashboard <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="glass-panel rounded-2xl p-6 sm:p-10 space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-6">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300">
+                      <Clock className="h-4 w-4" /> {pendingReg.registration_status.replaceAll("_", " ")} — No Payment Collected Yet
+                    </span>
+                    <h1 className="mt-3 text-3xl font-extrabold text-white">Application Received!</h1>
+                    <p className="mt-1 text-sm text-[#AAB4C8]">
+                      Your squad application for {event.name} is saved and queued for organizer review.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#00D4FF]/40 bg-[#080D1B] p-4 text-right">
+                    <p className="text-[11px] uppercase tracking-wider text-[#AAB4C8]">Application Reference</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="font-mono text-lg font-extrabold text-[#00D4FF]">
+                        {pendingReg.registration_code}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={copyRegistrationId}
+                        className="rounded-lg border border-white/15 p-1.5 text-[#AAB4C8] hover:text-white"
+                        title="Copy Application Reference"
+                      >
+                        {copiedId ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3 text-sm">
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                    <p className="text-xs text-[#AAB4C8]">Selected Challenge</p>
+                    <p className="mt-1 font-bold text-white">{pendingReg.challenge_sector}: {pendingReg.challenge_title}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                    <p className="text-xs text-[#AAB4C8]">Squad</p>
+                    <p className="mt-1 font-bold text-white">{pendingReg.team_name || "Solo"} ({pendingReg.team_size} member{pendingReg.team_size > 1 ? "s" : ""})</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                    <p className="text-xs text-[#AAB4C8]">Track Fee (If Unlocked)</p>
+                    <p className="mt-1 font-bold text-[#00D4FF]">
+                      ₹{formatINR(pendingReg.initial_fee_inr ?? pendingReg.total_amount)} (Incl. GST)
+                    </p>
+                    {(pendingReg.initial_gst_inr ?? 0) > 0 && (
+                      <p className="mt-0.5 text-[11px] text-[#AAB4C8]">
+                        Base ₹{formatINR(pendingReg.initial_base_fee_inr || 0)} + {pendingReg.gst_rate_percent ?? 18}% GST ₹{formatINR(pendingReg.initial_gst_inr || 0)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-5 space-y-2.5 text-xs text-[#AAB4C8]">
+                  <p className="font-bold uppercase tracking-wider text-white">What Happens Next</p>
+                  <p>1. Your team leader and members receive an acknowledgement email with reference <strong className="text-white">{pendingReg.registration_code}</strong>.</p>
+                  <p>2. Shortlisted teams receive a Cohort Seat Priority invite via email and Dashboard before payment opens.</p>
+                  <p>3. Once your cohort payment window is unlocked, complete checkout in your Dashboard within the deadline to confirm your seat and unlock Round 1 submissions.</p>
+                </div>
+
+                <div className="flex flex-wrap gap-4 pt-2">
+                  <Link
+                    href="/dashboard"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-sm font-bold text-white"
+                  >
+                    Open Participant Dashboard <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              </div>
+            )
           )}
         </motion.div>
       </AnimatePresence>

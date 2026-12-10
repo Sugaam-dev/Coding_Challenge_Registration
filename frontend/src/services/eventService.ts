@@ -4,7 +4,7 @@ import { Challenge, ChallengeCategory, EventConfig, RegistrationTier, TimelineSt
 export const FALLBACK_EVENT: EventConfig = {
   id: "11111111-1111-1111-1111-111111111111",
   slug: "pmrg-code-for-society",
-  name: "PMRG Code for Society Challenge",
+  name: "All-India Innovation Code Challenge",
   organiser: "PMRG Solutions",
   tagline: "30 Days. Real Problems. Meaningful Innovation.",
   description:
@@ -18,6 +18,7 @@ export const FALLBACK_EVENT: EventConfig = {
   solo_fee_inr: 999,
   team2_fee_inr: 1499,
   team4_fee_inr: 1999,
+  gst_rate_percent: 18,
   prize_pool_total_inr: 100000,
   prize_pool_confirmed: false,
   prizes: [
@@ -353,6 +354,45 @@ export function getEventTimeline(ev: EventConfig): TimelineStage[] {
       description: "Finalists present a 5-minute live technical demonstration and edge-case verification before the jury.",
     },
   ];
+}
+
+export function calcGSTPreview(baseINR: number, gstRate: number): { gst: number; total: number } {
+  if (baseINR <= 0) return { gst: 0, total: 0 };
+  if (gstRate <= 0) return { gst: 0, total: baseINR };
+  const gst = Math.round((baseINR * gstRate) / 100);
+  return { gst, total: baseINR + gst };
+}
+
+export function getTierFeeBreakdown(tier: RegistrationTier, gstRate: number) {
+  const initTotal = tier.initial_fee_inr ?? tier.fee_inr ?? 0;
+  const selTotal = tier.selection_fee_inr ?? 0;
+  const hasExplicitInit =
+    (tier.initial_base_fee_inr ?? 0) > 0 || (tier.initial_gst_inr ?? 0) > 0;
+  const initBase = hasExplicitInit
+    ? tier.initial_base_fee_inr!
+    : gstRate > 0 && initTotal > 0
+      ? Math.round((initTotal * 100) / (100 + gstRate))
+      : initTotal;
+  const initGST = hasExplicitInit ? (tier.initial_gst_inr ?? 0) : Math.max(0, initTotal - initBase);
+
+  const hasExplicitSel =
+    (tier.selection_base_fee_inr ?? 0) > 0 || (tier.selection_gst_inr ?? 0) > 0;
+  const selBase = hasExplicitSel
+    ? tier.selection_base_fee_inr!
+    : gstRate > 0 && selTotal > 0
+      ? Math.round((selTotal * 100) / (100 + gstRate))
+      : selTotal;
+  const selGST = hasExplicitSel ? (tier.selection_gst_inr ?? 0) : Math.max(0, selTotal - selBase);
+
+  return {
+    initBase,
+    initGST,
+    initTotal,
+    selBase,
+    selGST,
+    selTotal,
+    gstRate,
+  };
 }
 
 export function trackAnalyticsEvent(
