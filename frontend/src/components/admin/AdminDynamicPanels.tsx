@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   AuditLogRecord,
   Challenge,
@@ -44,11 +45,16 @@ export function AdminChallengesPanel({
   onRefresh,
   onRefreshCategories,
 }: ChallengesPanelProps) {
+  const toast = useToast();
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(EMPTY_CHALLENGE);
   const [catForm, setCatForm] = useState({ name: "", slug: "", accent_color: "#00D4FF" });
-  const [msg, setMsg] = useState<string | null>(null);
+  const setMsg = (m: string | null) => {
+    if (!m) return;
+    if (/fail|error|invalid/i.test(m)) toast.error(m);
+    else toast.success(m);
+  };
 
   const startCreate = () => {
     setEditingSlug(null);
@@ -234,13 +240,6 @@ export function AdminChallengesPanel({
           </button>
         )}
       </div>
-
-      {msg && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-4 py-2.5 text-xs text-[#00D4FF]">
-          <CheckCircle2 className="h-4 w-4" />
-          <span>{msg}</span>
-        </div>
-      )}
 
       {/* Challenge Categories Manager */}
       <div className="glass-panel rounded-2xl p-5 space-y-4 text-xs">
@@ -585,6 +584,7 @@ interface InquiriesPanelProps {
 }
 
 export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: InquiriesPanelProps) {
+  const toast = useToast();
   const [filter, setFilter] = useState<string>("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [inqErr, setInqErr] = useState<string | null>(null);
@@ -599,9 +599,12 @@ export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: Inquiries
         isAdmin: true,
         body: JSON.stringify({ status, admin_notes: notes[id] || "" }),
       });
+      toast.success(`Inquiry marked ${status}.`);
       onRefresh();
     } catch (err) {
-      setInqErr((err as Error).message || "Failed to update inquiry status.");
+      const msg = (err as Error).message || "Failed to update inquiry status.";
+      setInqErr(msg);
+      toast.error(msg);
     }
   };
 
@@ -687,6 +690,7 @@ interface OperationsPanelProps {
 }
 
 export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefresh }: OperationsPanelProps) {
+  const toast = useToast();
   const [form, setForm] = useState({
     recipient_email: "",
     recipient_name: "",
@@ -694,7 +698,11 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
     title: "",
     message: "",
   });
-  const [msg, setMsg] = useState<string | null>(null);
+  const setMsg = (m: string | null) => {
+    if (!m) return;
+    if (/fail|error|invalid/i.test(m)) toast.error(m);
+    else toast.success(m);
+  };
   const [notifErrors, setNotifErrors] = useState<Record<string, string>>({});
 
   const validateSend = () => {
@@ -807,7 +815,6 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
               <span className="text-[#7D8AA4]">{form.message.length}/2000 chars</span>
             </div>
           </div>
-          {msg && <p className="text-[#00D4FF]">{msg}</p>}
           <button type="submit" className="rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B]">
             Send Email
           </button>
@@ -861,6 +868,7 @@ interface SubmissionsPanelProps {
 }
 
 export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: SubmissionsPanelProps) {
+  const toast = useToast();
   const [roundFilter, setRoundFilter] = useState<string>("");
   const [scores, setScores] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -875,7 +883,9 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
     if (rawScore !== undefined && rawScore.trim() !== "") {
       const n = Number(rawScore);
       if (!Number.isInteger(n) || n < 0 || n > 100) {
-        setReviewErrs({ ...reviewErrs, [id]: "Score must be a whole number between 0 and 100." });
+        const msg = "Score must be a whole number between 0 and 100.";
+        setReviewErrs({ ...reviewErrs, [id]: msg });
+        toast.error(msg);
         return;
       }
     }
@@ -891,9 +901,12 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
           reviewer_notes: notes[id] || "",
         }),
       });
+      toast.success(`Submission marked ${status}. Squad notification email queued.`);
       onRefresh();
     } catch (err) {
-      setReviewErrs({ ...reviewErrs, [id]: (err as Error).message || "Failed to submit review." });
+      const msg = (err as Error).message || "Failed to submit review.";
+      setReviewErrs({ ...reviewErrs, [id]: msg });
+      toast.error(msg);
     }
   };
 

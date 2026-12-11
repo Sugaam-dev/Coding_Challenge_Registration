@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import { calcGSTPreview } from "@/services/eventService";
 import {
   AdminUser,
@@ -22,6 +23,7 @@ import {
   AdminSubmissionsPanel,
 } from "@/components/admin/AdminDynamicPanels";
 import { AdminAccountsPanel } from "@/components/admin/AdminAccountsPanel";
+import { AdminRegistrationDetailCard } from "@/components/admin/AdminRegistrationDetailCard";
 import {
   Award,
   BarChart3,
@@ -154,9 +156,15 @@ export default function AdminDashboardPage() {
     willing_to_pay: "",
     sort: "",
   });
+  const toast = useToast();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [gateBusy, setGateBusy] = useState(false);
-  const [gateMsg, setGateMsg] = useState<string | null>(null);
+  const setGateMsg = (m: string | null) => {
+    if (!m) return;
+    if (/fail|error|unable|please select/i.test(m)) toast.error(m);
+    else if (/limit|cap/i.test(m)) toast.warning(m);
+    else toast.success(m);
+  };
   const [deadlineModal, setDeadlineModal] = useState<{
     mode: "single" | "bulk";
     regId?: string;
@@ -174,7 +182,11 @@ export default function AdminDashboardPage() {
   const [reconcileOrder, setReconcileOrder] = useState<string | null>(null);
   const [reconcileForm, setReconcileForm] = useState({ status: "SUCCESS", transaction_id: "", evidence_note: "" });
   const [reconcileErrors, setReconcileErrors] = useState<{ transaction_id?: string; evidence_note?: string; api?: string }>({});
-  const [configMsg, setConfigMsg] = useState<string | null>(null);
+  const setConfigMsg = (m: string | null) => {
+    if (!m) return;
+    if (/fail|error|fix/i.test(m)) toast.error(m);
+    else toast.success(m);
+  };
   const [configErrors, setConfigErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -237,21 +249,23 @@ export default function AdminDashboardPage() {
       .catch(() => {});
   };
 
-  const buildFilterQuery = (page?: number) => {
+  const buildFilterQuery = (page?: number, overrideFilters = filters) => {
     const params = new URLSearchParams();
     if (page !== undefined) params.set("page", String(page));
-    if (filters.q) params.set("q", filters.q);
-    if (filters.challenge) params.set("challenge", filters.challenge);
-    if (filters.payment_status) params.set("payment_status", filters.payment_status);
-    if (filters.type) params.set("type", filters.type);
-    if (filters.registration_status) params.set("registration_status", filters.registration_status);
-    if (filters.willing_to_pay) params.set("willing_to_pay", filters.willing_to_pay);
-    if (filters.sort) params.set("sort", filters.sort);
+    if (overrideFilters.q) params.set("q", overrideFilters.q);
+    if (overrideFilters.challenge) params.set("challenge", overrideFilters.challenge);
+    if (overrideFilters.payment_status) params.set("payment_status", overrideFilters.payment_status);
+    if (overrideFilters.type) params.set("type", overrideFilters.type);
+    if (overrideFilters.registration_status) params.set("registration_status", overrideFilters.registration_status);
+    if (overrideFilters.willing_to_pay) params.set("willing_to_pay", overrideFilters.willing_to_pay);
+    if (overrideFilters.sort) params.set("sort", overrideFilters.sort);
     return params.toString();
   };
 
-  const loadRegistrations = (page = regPage) => {
-    apiFetch<{ registrations: RegSummary[] }>(`/admin/registrations?${buildFilterQuery(page)}`, { isAdmin: true })
+  const loadRegistrations = (page = regPage, overrideFilters = filters) => {
+    apiFetch<{ registrations: RegSummary[] }>(`/admin/registrations?${buildFilterQuery(page, overrideFilters)}`, {
+      isAdmin: true,
+    })
       .then((r) => {
         setRegs(r.registrations || []);
         setRegPage(page);
@@ -799,6 +813,38 @@ export default function AdminDashboardPage() {
         {/* REGISTRATIONS TAB */}
         {tab === "registrations" && (
           <div className="space-y-6">
+            {overview && (
+              <div className="grid gap-3 sm:grid-cols-4 text-xs">
+                {[
+                  { key: "", label: "All Entries", count: overview.total_registrations },
+                  { key: "solo", label: "Individual (Solo)", count: overview.solo_registrations },
+                  { key: "team_2", label: "2-Member Groups", count: overview.team2_registrations },
+                  { key: "team_4", label: "4-Member Groups", count: overview.team4_registrations },
+                ].map((item) => {
+                  const active = filters.type === item.key;
+                  return (
+                    <button
+                      key={item.key || "all"}
+                      type="button"
+                      onClick={() => {
+                        const nextFilters = { ...filters, type: item.key };
+                        setFilters(nextFilters);
+                        loadRegistrations(1, nextFilters);
+                      }}
+                      className={`glass-panel rounded-xl border px-4 py-3 text-left transition ${
+                        active
+                          ? "border-[#00D4FF] bg-[#00D4FF]/15"
+                          : "border-white/10 hover:border-white/25"
+                      }`}
+                    >
+                      <p className="text-[#AAB4C8]">{item.label}</p>
+                      <p className="mt-1 text-xl font-extrabold text-white">{item.count}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="glass-panel flex flex-wrap items-center gap-3 rounded-2xl p-4">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#AAB4C8]" />
@@ -887,15 +933,6 @@ export default function AdminDashboardPage() {
                 <Download className="h-3.5 w-3.5" /> Export CSV
               </a>
             </div>
-
-            {gateMsg && (
-              <div className="flex items-center justify-between rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-4 py-3 text-xs text-[#D8E2F8]">
-                <span>{gateMsg}</span>
-                <button type="button" onClick={() => setGateMsg(null)} className="text-[#AAB4C8] hover:text-white">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            )}
 
             {/* Sticky Bulk Payment Gate Action Bar */}
             {canGatePayment && selectedIds.length > 0 && (
@@ -1102,107 +1139,21 @@ export default function AdminDashboardPage() {
             </div>
 
             {selectedReg && (
-              <div className="glass-panel rounded-2xl border border-[#00D4FF]/30 p-6 space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
-                  <div>
-                    <h3 className="text-base font-bold text-white">
-                      Team Details — {selectedReg.registration_code} ({selectedReg.team_name || "Solo"})
-                    </h3>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#AAB4C8]">
-                      <span>Status: <strong className="text-white">{selectedReg.registration_status}</strong></span>
-                      <span>• Intent: <strong className="text-[#00D4FF]">{selectedReg.intent_score ?? 0}/100</strong></span>
-                      <span>• Readiness: <strong className="text-white">{selectedReg.payment_readiness || "SELF_OR_TEAM"}</strong></span>
-                      <span>• Willingness: <strong className="text-white">{selectedReg.willing_to_pay || "PENDING"}</strong></span>
-                      {selectedReg.payment_due_at && (
-                        <span>
-                          • Payment Due:{" "}
-                          <strong className="text-amber-300">
-                            {new Date(selectedReg.payment_due_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-                          </strong>
-                        </span>
-                      )}
-                    </div>
-                    {selectedReg.willingness_note && (
-                      <p className="mt-1.5 text-xs text-rose-200">Participant Willingness Note: {selectedReg.willingness_note}</p>
-                    )}
-                    {selectedReg.admin_decision_note && (
-                      <p className="mt-1 text-xs text-amber-200">Organizer Note: {selectedReg.admin_decision_note}</p>
-                    )}
-                  </div>
-                  <button onClick={() => setSelectedReg(null)} className="text-xs text-[#AAB4C8] hover:text-white">
-                    Close
-                  </button>
-                </div>
-
-                {canGatePayment && selectedReg.registration_status !== "CONFIRMED" && selectedReg.payment_status !== "SUCCESS" && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      disabled={gateBusy}
-                      onClick={() =>
-                        setDeadlineModal({
-                          mode: "single",
-                          regId: selectedReg.id,
-                          regCode: selectedReg.registration_code,
-                          action: selectedReg.payment_unlocked ? "extend_deadline" : "enable_payment",
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-3.5 py-2 font-bold text-white disabled:opacity-50"
-                    >
-                      <Unlock className="h-3.5 w-3.5" />
-                      {selectedReg.payment_unlocked ? "Extend Payment Deadline" : "Enable Payment Access"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={gateBusy}
-                      onClick={() =>
-                        runSingleGateAction(selectedReg.id, { action: "request_willingness", send_email: true })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 font-semibold text-amber-200 disabled:opacity-50"
-                    >
-                      <Mail className="h-3.5 w-3.5" /> Send Seat Priority Invite
-                    </button>
-                    <button
-                      type="button"
-                      disabled={gateBusy}
-                      onClick={() => runSingleGateAction(selectedReg.id, { action: "waitlist" })}
-                      className="rounded-lg border border-white/20 px-3 py-2 font-semibold text-[#AAB4C8] hover:text-white disabled:opacity-50"
-                    >
-                      Move to Waitlist
-                    </button>
-                    {selectedReg.payment_unlocked && (
-                      <button
-                        type="button"
-                        disabled={gateBusy}
-                        onClick={() => runSingleGateAction(selectedReg.id, { action: "revoke_payment" })}
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-3 py-2 font-semibold text-amber-200 disabled:opacity-50"
-                      >
-                        <Lock className="h-3.5 w-3.5" /> Revoke Lock
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={gateBusy}
-                      onClick={() => runSingleGateAction(selectedReg.id, { action: "reject" })}
-                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 font-semibold text-rose-300 disabled:opacity-50"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                  {(selectedReg.participants || []).map((p, i) => (
-                    <div key={i} className="rounded-xl border border-white/10 bg-[#080D1B] p-3">
-                      <p className="font-bold text-white">
-                        {p.full_name} {p.is_team_leader ? "(Leader)" : ""}
-                      </p>
-                      <p className="text-[#AAB4C8]">{p.email} • {p.phone}</p>
-                      <p className="text-[#AAB4C8]">{p.participant_category} • {p.city}, {p.state}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <AdminRegistrationDetailCard
+                reg={selectedReg}
+                canGatePayment={canGatePayment}
+                gateBusy={gateBusy}
+                onClose={() => setSelectedReg(null)}
+                onOpenDeadlineModal={(action) =>
+                  setDeadlineModal({
+                    mode: "single",
+                    regId: selectedReg.id,
+                    regCode: selectedReg.registration_code,
+                    action,
+                  })
+                }
+                onRunGateAction={(payload) => runSingleGateAction(selectedReg.id, payload)}
+              />
             )}
             <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
               <button
@@ -1487,12 +1438,6 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
               </div>
-
-              {configMsg && (
-                <div className="rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-4 py-2.5 text-xs text-cyan-200">
-                  {configMsg}
-                </div>
-              )}
 
               <div className="space-y-3 text-xs">
                 {(eventCfg.registration_tiers || []).map((tier, idx) => {
@@ -2428,13 +2373,6 @@ export default function AdminDashboardPage() {
                 <span>Prize Pool Officially Confirmed</span>
               </label>
             </div>
-
-            {configMsg && (
-              <div className="flex items-center gap-2 text-xs text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>{configMsg}</span>
-              </div>
-            )}
 
             <button type="submit" className="rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-xs font-bold text-white">
               Save Event Settings

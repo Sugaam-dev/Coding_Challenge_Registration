@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import PhoneInput from "react-phone-number-input";
 import "react-phone-number-input/style.css";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import { MailCheck, KeyRound, Lock, UserPlus, LogIn, User, Mail, Eye, EyeOff, Loader2, Check } from "lucide-react";
 
 interface Props {
@@ -32,12 +33,18 @@ export function OtpAuthInline({
   const [otpSent, setOtpSent] = useState(false);
   const [registerOtpSent, setRegisterOtpSent] = useState(false);
   const [resetOtpSent, setResetOtpSent] = useState(false);
+  const toast = useToast();
   const [maskedEmail, setMaskedEmail] = useState<string | null>(null);
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+
+  const setStatusNote = (msg: string | null) => {
+    if (msg) toast.info(msg);
+  };
+  const setError = (msg: string | null) => {
+    if (msg) toast.error(msg);
+  };
 
   useEffect(() => {
     let active = true;
@@ -613,12 +620,9 @@ export function OtpAuthInline({
           </form>
         ) : (
           <form onSubmit={verifyOtp} className="mt-5 space-y-3">
-            {statusNote && (
+            {devOtpHint && (
               <div className="rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3.5 py-2.5 text-xs text-cyan-200">
-                {statusNote}
-                {devOtpHint && (
-                  <span className="ml-2 font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
-                )}
+                <span className="font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
               </div>
             )}
             <div className="flex flex-col gap-3 sm:flex-row">
@@ -696,12 +700,9 @@ export function OtpAuthInline({
           </form>
         ) : (
           <form onSubmit={verifyOtp} className="mt-5 space-y-3">
-            {statusNote && (
+            {devOtpHint && (
               <div className="rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3.5 py-2.5 text-xs text-cyan-200">
-                {statusNote}
-                {devOtpHint && (
-                  <span className="ml-2 font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
-                )}
+                <span className="font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
               </div>
             )}
             <div className="flex flex-col gap-3 sm:flex-row">
@@ -792,12 +793,9 @@ export function OtpAuthInline({
           </form>
         ) : (
           <form onSubmit={handleResetPassword} noValidate className="mt-5 space-y-4">
-            {statusNote && (
+            {devOtpHint && (
               <div className="rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3.5 py-2.5 text-xs text-cyan-200">
-                {statusNote}
-                {devOtpHint && (
-                  <span className="ml-2 font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
-                )}
+                <span className="font-mono font-bold text-white">Dev OTP: {devOtpHint}</span>
               </div>
             )}
             <div>
@@ -904,12 +902,6 @@ export function OtpAuthInline({
             </div>
           </form>
         )
-      )}
-
-      {error && (
-        <p className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
-          {error}
-        </p>
       )}
     </div>
   );

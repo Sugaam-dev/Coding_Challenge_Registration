@@ -14,16 +14,19 @@ Official web platform for the **All-India Innovation Code Challenge**, organised
   - Dynamic event config, pricing tiers with GST breakdown, challenge tracks, categories, FAQs, timeline, prizes, and interactive challenge demo scenarios sourced live from the backend API.
   - Custom Three.js 3D rotating India network visual ([IndiaGlobe.tsx](frontend/src/components/three/IndiaGlobe.tsx)) and 3D tilt cards.
 - **8-Step Registration & Approval-Gate Wizard**
-  - OTP + Password participant onboarding with server-persisted draft recovery.
-  - Dynamic Solo / Team of 2 / Team of 4 participant forms with strict phone, category, and URL validation.
+  - OTP + Password participant onboarding with mandatory mobile number validation and server-persisted draft recovery.
+  - Dynamic Solo / Team of 2 / Team of 4 participant forms with strict mobile number, category, and URL validation.
   - Captures payment readiness (`SELF_OR_TEAM`, `REIMBURSEMENT`, `NEED_WAIVER`), solution approach notes, and GST-inclusive fee schedule acknowledgment before entering **Under Review** (or direct checkout if payment approval is disabled).
 - **Participant Portal (`/dashboard`)**
   - Live 5-stage application lifecycle tracker (`Applied → Review → Seat Priority → Payment Unlocked → Confirmed & R1`).
   - Cohort Seat Priority confirmation (`Confirm Seat Priority` / `Skip This Batch`).
-  - Live payment window countdown, in-dashboard checkout modal, Round 1 & Round 2 submissions, and **Official GST Tax Invoice PDF** download.
+  - Live payment window countdown, in-dashboard checkout modal (with Cashfree SDK helper in `lib/cashfree.ts`), Round 1 & Round 2 submissions, Account & Security profile panel (`DashboardAccountSecurityPanel.tsx` with mandatory mobile number), and authenticated **Official GST Tax Invoice PDF** download.
 - **Role-Based Admin Console (`/admin`)**
   - Live Overview metrics plus Pre-Activation Demand & Revenue Forecast KPIs (`Willing YES`, `Projected Unpaid Revenue`, `Under Review Queue`).
   - Registration filtering (`status`, `seat priority`, `intent score ↓`, challenge, tier), bulk batch actions (capped at 100 per batch), custom Payment Activation / Extension deadline modal, Payment Reconciliation, Challenges/Categories/Submissions management, Notification & Audit logs, and live **Pricing, Split-Fee & Automatic GST (%)** configuration.
+  - **Super Admin Accounts Management (`AdminAccountsPanel.tsx`):** Manage participants and admins, create/update admin roles, preview affected records, and confirm user/admin deletions.
+- **Resilient API Client & Error Boundaries**
+  - 30s fetch timeouts, automatic CSRF/refresh retry, `413`/`429` rate-limit handling, authenticated blob downloads (`lib/api.ts`), and Next.js `error.tsx`, `global-error.tsx`, and `not-found.tsx` pages.
 
 ---
 
@@ -54,7 +57,7 @@ Official web platform for the **All-India Innovation Code Challenge**, organised
 
 ### Prerequisites
 - **Node.js 22+** and **npm**
-- Running instance of the Backend API ([Coding_Challenge_Registration_Backend](https://github.com/Sugaam-dev/Coding_Challenge_Registration_Backend)) on `http://localhost:8080`
+- Running instance of the Backend API ([Coding_Challenge_Registration_Backend](https://github.com/Sugaam-dev/Coding_Challenge_Registration_Backend)) on `http://localhost:8080` (with Docker Redis started via `docker compose up -d redis` and backend via `go run .`)
 
 ### 1. Configure Environment Variables
 ```powershell

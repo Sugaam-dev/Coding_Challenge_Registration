@@ -4,14 +4,15 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
-import { Lock, ShieldAlert } from "lucide-react";
+import { useToast } from "@/components/ui/ToastProvider";
+import { Lock } from "lucide-react";
 
 export default function AdminLoginPage() {
   const router = useRouter();
+  const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
-  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const validate = () => {
@@ -28,7 +29,6 @@ export default function AdminLoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     if (!validate()) return;
     setLoading(true);
     try {
@@ -38,9 +38,10 @@ export default function AdminLoginPage() {
         skipRefresh: true,
         body: JSON.stringify({ email: email.trim(), password }),
       });
+      toast.success("Signed in to Admin Console.");
       router.push("/admin");
     } catch (err) {
-      setError((err as Error).message || "Invalid administrator credentials.");
+      toast.error((err as Error).message || "Invalid administrator credentials.");
     } finally {
       setLoading(false);
     }
@@ -105,13 +106,6 @@ export default function AdminLoginPage() {
               <p className="mt-1 text-[11px] text-[#7D8AA4]">Enter your admin password (min 8 characters).</p>
             )}
           </div>
-
-          {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
-              <span>{error}</span>
-            </div>
-          )}
 
           <button
             type="submit"

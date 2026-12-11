@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import { User } from "@/types";
-import { CheckCircle2, Laptop, Loader2, LogOut, ShieldCheck, Trash2, UserCog } from "lucide-react";
+import { Laptop, Loader2, LogOut, ShieldCheck, Trash2, UserCog } from "lucide-react";
 
 interface SessionItem {
   id: string;
@@ -22,15 +23,14 @@ interface Props {
 }
 
 export function DashboardAccountSecurityPanel({ user, onProfileUpdated, onLoggedOutAll }: Props) {
+  const toast = useToast();
   const [fullName, setFullName] = useState(user.full_name || "");
   const [phone, setPhone] = useState(user.phone || "");
   const [profileErrs, setProfileErrs] = useState<{ full_name?: string; phone?: string }>({});
-  const [profileMsg, setProfileMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
-  const [sessionMsg, setSessionMsg] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
 
@@ -72,16 +72,15 @@ export function DashboardAccountSecurityPanel({ user, onProfileUpdated, onLogged
     if (Object.keys(errs).length > 0) return;
 
     setSavingProfile(true);
-    setProfileMsg(null);
     try {
       await apiFetch("/auth/me", {
         method: "PATCH",
         body: JSON.stringify({ full_name: fullName.trim(), phone: cleanPhone }),
       });
-      setProfileMsg({ type: "ok", text: "Profile updated successfully." });
+      toast.success("Profile updated successfully.");
       await onProfileUpdated();
     } catch (err) {
-      setProfileMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to update profile." });
+      toast.error(err instanceof Error ? err.message : "Failed to update profile.");
     } finally {
       setSavingProfile(false);
     }
@@ -89,13 +88,12 @@ export function DashboardAccountSecurityPanel({ user, onProfileUpdated, onLogged
 
   const handleRevokeSession = async (sessionId: string) => {
     setRevokingId(sessionId);
-    setSessionMsg(null);
     try {
       await apiFetch(`/auth/sessions/${sessionId}`, { method: "DELETE" });
-      setSessionMsg("Device session revoked.");
+      toast.success("Device session revoked.");
       await loadSessions();
     } catch (err) {
-      setSessionMsg(err instanceof Error ? err.message : "Failed to revoke session.");
+      toast.error(err instanceof Error ? err.message : "Failed to revoke session.");
     } finally {
       setRevokingId(null);
     }
@@ -103,12 +101,12 @@ export function DashboardAccountSecurityPanel({ user, onProfileUpdated, onLogged
 
   const handleLogoutAll = async () => {
     setLoggingOutAll(true);
-    setSessionMsg(null);
     try {
       await apiFetch("/auth/logout-all", { method: "POST" });
+      toast.success("Signed out from all devices.");
       onLoggedOutAll();
     } catch (err) {
-      setSessionMsg(err instanceof Error ? err.message : "Failed to log out all sessions.");
+      toast.error(err instanceof Error ? err.message : "Failed to log out all sessions.");
       setLoggingOutAll(false);
     }
   };
@@ -165,13 +163,6 @@ export function DashboardAccountSecurityPanel({ user, onProfileUpdated, onLogged
           {profileErrs.phone && <p className="mt-1 text-[11px] text-rose-400">{profileErrs.phone}</p>}
         </div>
 
-        {profileMsg && (
-          <p className={profileMsg.type === "ok" ? "text-emerald-300 inline-flex items-center gap-1.5" : "text-rose-300"}>
-            {profileMsg.type === "ok" && <CheckCircle2 className="h-3.5 w-3.5" />}
-            {profileMsg.text}
-          </p>
-        )}
-
         <button
           type="submit"
           disabled={savingProfile}
@@ -199,8 +190,6 @@ export function DashboardAccountSecurityPanel({ user, onProfileUpdated, onLogged
             {loggingOutAll ? "Signing out..." : "Sign Out All Devices"}
           </button>
         </div>
-
-        {sessionMsg && <p className="text-[#00D4FF]">{sessionMsg}</p>}
 
         {loadingSessions ? (
           <p className="text-[#AAB4C8]">Loading active sessions...</p>

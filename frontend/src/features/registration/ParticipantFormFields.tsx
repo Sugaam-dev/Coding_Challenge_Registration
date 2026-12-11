@@ -1,10 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useCallback } from "react";
 import PhoneInput from "react-phone-number-input";
 import "react-phone-number-input/style.css";
 import { DESIGN_TOKENS } from "@/lib/tokens";
 import { CommaListInput } from "@/components/ui/CommaListInput";
+import { SearchableOtherSelect, SelectOptionMeta } from "@/components/ui/SearchableOtherSelect";
+import { BRANCH_OPTIONS } from "@/data/branches";
 import { Participant, ParticipantCategory } from "@/types";
 import { CATEGORY_LABELS } from "./validation";
 
@@ -32,6 +34,40 @@ export function ParticipantFormFields({
 }: Props) {
   const update = <K extends keyof Participant>(field: K, val: Participant[K]) => {
     onChange({ ...value, [field]: val });
+  };
+
+  const loadInstitutions = useCallback(
+    async (query: string): Promise<SelectOptionMeta[]> => {
+      if (typeof window === "undefined") return [];
+      try {
+        const params = new URLSearchParams({ q: query, limit: "35" });
+        if (value.college_state) params.set("state", value.college_state);
+        const res = await fetch(`/api/institutions?${params.toString()}`);
+        if (!res.ok) return [];
+        const data = (await res.json()) as { options?: SelectOptionMeta[] };
+        return data.options || [];
+      } catch {
+        return [];
+      }
+    },
+    [value.college_state]
+  );
+
+  const handleCollegeSelect = (nextCollege: string, meta?: SelectOptionMeta) => {
+    const next: Participant = { ...value, college_name: nextCollege };
+    if (value.participant_category === "college_student" && meta) {
+      if (meta.district && !value.college_city?.trim()) {
+        next.college_city = meta.district;
+      }
+      if (
+        meta.state &&
+        !value.college_state?.trim() &&
+        (DESIGN_TOKENS.indianStates as readonly string[]).includes(meta.state)
+      ) {
+        next.college_state = meta.state;
+      }
+    }
+    onChange(next);
   };
 
   const errMsg = (k: string) =>
@@ -109,6 +145,7 @@ export function ParticipantFormFields({
           <label className={labelCls}>Country *</label>
           <input
             type="text"
+            maxLength={100}
             value={value.country || "India"}
             onChange={(e) => update("country", e.target.value)}
             className={inputCls}
@@ -133,6 +170,7 @@ export function ParticipantFormFields({
           ) : (
             <input
               type="text"
+              maxLength={100}
               value={value.state}
               onChange={(e) => update("state", e.target.value)}
               className={inputCls}
@@ -144,6 +182,7 @@ export function ParticipantFormFields({
           <label className={labelCls}>City *</label>
           <input
             type="text"
+            maxLength={100}
             value={value.city}
             onChange={(e) => update("city", e.target.value)}
             placeholder="e.g. Bengaluru"
@@ -160,11 +199,16 @@ export function ParticipantFormFields({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={labelCls}>College / University Name *</label>
-              <input
-                type="text"
+              <SearchableOtherSelect
+                instanceId={`college-student-${value.is_team_leader ? "leader" : "member"}`}
                 value={value.college_name || ""}
-                onChange={(e) => update("college_name", e.target.value)}
-                className={inputCls}
+                onChange={handleCollegeSelect}
+                loadOptions={loadInstitutions}
+                placeholder="Search college / university or select Other..."
+                otherOptionLabel="Other (Not listed — write college manually)"
+                manualPlaceholder="Enter your College / University name"
+                maxLength={200}
+                hasError={Boolean(errors.college_name)}
               />
               {errMsg("college_name")}
             </div>
@@ -172,6 +216,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Degree / Course *</label>
               <input
                 type="text"
+                maxLength={120}
                 value={value.degree || ""}
                 onChange={(e) => update("degree", e.target.value)}
                 placeholder="e.g. B.Tech / Diploma / MCA"
@@ -181,12 +226,16 @@ export function ParticipantFormFields({
             </div>
             <div>
               <label className={labelCls}>Branch / Department *</label>
-              <input
-                type="text"
+              <SearchableOtherSelect
+                instanceId={`branch-student-${value.is_team_leader ? "leader" : "member"}`}
                 value={value.branch || ""}
-                onChange={(e) => update("branch", e.target.value)}
-                placeholder="e.g. Computer Science"
-                className={inputCls}
+                onChange={(nextBranch) => update("branch", nextBranch)}
+                options={BRANCH_OPTIONS}
+                placeholder="Search branch / department or select Other..."
+                otherOptionLabel="Other (Not listed — write branch manually)"
+                manualPlaceholder="Enter your Branch / Department"
+                maxLength={120}
+                hasError={Boolean(errors.branch)}
               />
               {errMsg("branch")}
             </div>
@@ -194,6 +243,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Current Year of Study *</label>
               <input
                 type="text"
+                maxLength={40}
                 value={value.current_year_of_study || ""}
                 onChange={(e) => update("current_year_of_study", e.target.value)}
                 placeholder="e.g. 3rd Year"
@@ -218,6 +268,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>College City *</label>
               <input
                 type="text"
+                maxLength={100}
                 value={value.college_city || ""}
                 onChange={(e) => update("college_city", e.target.value)}
                 className={inputCls}
@@ -250,11 +301,16 @@ export function ParticipantFormFields({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={labelCls}>College / University *</label>
-              <input
-                type="text"
+              <SearchableOtherSelect
+                instanceId={`college-grad-${value.is_team_leader ? "leader" : "member"}`}
                 value={value.college_name || ""}
-                onChange={(e) => update("college_name", e.target.value)}
-                className={inputCls}
+                onChange={handleCollegeSelect}
+                loadOptions={loadInstitutions}
+                placeholder="Search college / university or select Other..."
+                otherOptionLabel="Other (Not listed — write college manually)"
+                manualPlaceholder="Enter your College / University name"
+                maxLength={200}
+                hasError={Boolean(errors.college_name)}
               />
               {errMsg("college_name")}
             </div>
@@ -262,6 +318,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Degree *</label>
               <input
                 type="text"
+                maxLength={120}
                 value={value.degree || ""}
                 onChange={(e) => update("degree", e.target.value)}
                 className={inputCls}
@@ -270,11 +327,16 @@ export function ParticipantFormFields({
             </div>
             <div>
               <label className={labelCls}>Branch *</label>
-              <input
-                type="text"
+              <SearchableOtherSelect
+                instanceId={`branch-grad-${value.is_team_leader ? "leader" : "member"}`}
                 value={value.branch || ""}
-                onChange={(e) => update("branch", e.target.value)}
-                className={inputCls}
+                onChange={(nextBranch) => update("branch", nextBranch)}
+                options={BRANCH_OPTIONS}
+                placeholder="Search branch / department or select Other..."
+                otherOptionLabel="Other (Not listed — write branch manually)"
+                manualPlaceholder="Enter your Branch / Department"
+                maxLength={120}
+                hasError={Boolean(errors.branch)}
               />
               {errMsg("branch")}
             </div>
@@ -295,6 +357,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Current Occupation *</label>
               <input
                 type="text"
+                maxLength={150}
                 value={value.current_occupation || ""}
                 onChange={(e) => update("current_occupation", e.target.value)}
                 placeholder="e.g. Junior Backend Developer / Job Seeker"
@@ -314,6 +377,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Current Organisation *</label>
               <input
                 type="text"
+                maxLength={200}
                 value={value.organisation || ""}
                 onChange={(e) => update("organisation", e.target.value)}
                 className={inputCls}
@@ -324,6 +388,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Job Designation *</label>
               <input
                 type="text"
+                maxLength={120}
                 value={value.designation || ""}
                 onChange={(e) => update("designation", e.target.value)}
                 className={inputCls}
@@ -348,6 +413,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Industry / Domain *</label>
               <input
                 type="text"
+                maxLength={120}
                 value={value.industry_domain || ""}
                 onChange={(e) => update("industry_domain", e.target.value)}
                 placeholder="e.g. Healthcare, FinTech, SaaS"
@@ -369,6 +435,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Current Occupation *</label>
               <input
                 type="text"
+                maxLength={150}
                 value={value.current_occupation || ""}
                 onChange={(e) => update("current_occupation", e.target.value)}
                 placeholder="e.g. Full-Stack Consultant"
@@ -390,31 +457,37 @@ export function ParticipantFormFields({
               <label className={labelCls}>Portfolio URL (optional)</label>
               <input
                 type="url"
+                maxLength={500}
                 value={value.portfolio_url || ""}
                 onChange={(e) => update("portfolio_url", e.target.value)}
                 placeholder="https://..."
                 className={inputCls}
               />
+              {errMsg("portfolio_url")}
             </div>
             <div>
               <label className={labelCls}>GitHub URL (optional)</label>
               <input
                 type="url"
+                maxLength={500}
                 value={value.github_url || ""}
                 onChange={(e) => update("github_url", e.target.value)}
                 placeholder="https://github.com/..."
                 className={inputCls}
               />
+              {errMsg("github_url")}
             </div>
             <div className="sm:col-span-2">
               <label className={labelCls}>LinkedIn URL (optional)</label>
               <input
                 type="url"
+                maxLength={500}
                 value={value.linkedin_url || ""}
                 onChange={(e) => update("linkedin_url", e.target.value)}
                 placeholder="https://linkedin.com/in/..."
                 className={inputCls}
               />
+              {errMsg("linkedin_url")}
             </div>
           </div>
         </div>
@@ -428,6 +501,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Current Occupation *</label>
               <input
                 type="text"
+                maxLength={150}
                 value={value.current_occupation || ""}
                 onChange={(e) => update("current_occupation", e.target.value)}
                 className={inputCls}
@@ -438,6 +512,7 @@ export function ParticipantFormFields({
               <label className={labelCls}>Technical Background *</label>
               <input
                 type="text"
+                maxLength={2000}
                 value={value.technical_background || ""}
                 onChange={(e) => update("technical_background", e.target.value)}
                 placeholder="e.g. Self-taught web & Python builder"

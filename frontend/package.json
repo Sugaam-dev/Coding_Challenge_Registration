@@ -8,7 +8,8 @@
     "start": "node -e \"const fs=require('fs');fs.cpSync('public','.next/standalone/public',{recursive:true});fs.cpSync('.next/static','.next/standalone/.next/static',{recursive:true});\" && node .next/standalone/server.js",
     "prod": "npm run build && npm run start",
     "lint": "next lint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "postinstall": "node -e \"const fs=require('fs');const p='node_modules/indian-colleges/node_modules/indian-colleges';try{if(fs.lstatSync(p).isSymbolicLink())fs.unlinkSync(p);}catch{}\""
   },
   "dependencies": {
     "@react-three/drei": "^10.0.4",
@@ -16,12 +17,14 @@
     "@tanstack/react-query": "^5.72.1",
     "clsx": "^2.1.1",
     "framer-motion": "^12.6.2",
+    "indian-colleges": "^1.1.1",
     "lucide-react": "^0.487.0",
     "next": "^15.2.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.55.0",
     "react-phone-number-input": "^3.4.18",
+    "react-select": "^5.10.2",
     "tailwind-merge": "^3.2.0",
     "three": "^0.174.0",
     "zod": "^3.24.2"

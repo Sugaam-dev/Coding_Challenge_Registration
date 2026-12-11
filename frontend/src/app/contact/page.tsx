@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import { FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
 import { EventConfig } from "@/types";
 import { Building2, Loader2, Mail, Phone, Send } from "lucide-react";
@@ -11,10 +12,10 @@ import { Building2, Loader2, Mail, Phone, Send } from "lucide-react";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function ContactPage() {
+  const toast = useToast();
   const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
   const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
   const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
-  const [status, setStatus] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -35,7 +36,6 @@ export default function ContactPage() {
     e.preventDefault();
     if (!validate()) return;
     setSubmitting(true);
-    setStatus(null);
     try {
       await apiFetch("/contact", {
         method: "POST",
@@ -47,11 +47,11 @@ export default function ContactPage() {
           message: form.message.trim(),
         }),
       });
-      setStatus({ type: "ok", text: "Your inquiry has been submitted to PMRG Solutions." });
+      toast.success("Your inquiry has been submitted to PMRG Solutions.");
       setForm({ name: "", email: "", subject: "", message: "" });
       setFieldErrs({});
     } catch (err) {
-      setStatus({ type: "err", text: (err as Error).message || "Failed to send message." });
+      toast.error((err as Error).message || "Failed to send message.");
     } finally {
       setSubmitting(false);
     }
@@ -172,18 +172,6 @@ export default function ContactPage() {
                 <span className="text-[#7D8AA4]">{form.message.trim().length}/5000 chars (min 10)</span>
               </div>
             </div>
-
-            {status && (
-              <p
-                className={`rounded-lg border px-3 py-2 text-xs ${
-                  status.type === "ok"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                    : "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                }`}
-              >
-                {status.text}
-              </p>
-            )}
 
             <button
               type="submit"

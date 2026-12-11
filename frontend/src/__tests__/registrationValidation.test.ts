@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyParticipant, validateParticipant } from "@/features/registration/validation";
+import { emptyParticipant, validateParticipant, validateTeamInfo } from "@/features/registration/validation";
 
 describe("Dynamic Participant Validation", () => {
   it("validates college student required fields", () => {
@@ -38,5 +38,26 @@ describe("Dynamic Participant Validation", () => {
     p.industry_domain = "Healthcare";
 
     expect(Object.keys(validateParticipant(p))).toHaveLength(0);
+  });
+
+  it("validates team info length bounds and URLs", () => {
+    const errs = validateTeamInfo(
+      {
+        team_name: "A",
+        primary_languages: [],
+        technical_skills: [],
+        tech_stack: [],
+        github_url: "ftp://invalid",
+        linkedin_url: "not-a-url",
+        technical_interests: "x".repeat(2001),
+      },
+      "team_2"
+    );
+    expect(errs.team_name).toBeDefined();
+    expect(errs.primary_languages).toBeDefined();
+    expect(errs.technical_skills).toBeDefined();
+    expect(errs.github_url).toBeDefined();
+    expect(errs.linkedin_url).toBeDefined();
+    expect(errs.technical_interests).toBeDefined();
   });
 });

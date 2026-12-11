@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/components/ui/ToastProvider";
 import { apiFetch, downloadProtectedFile } from "@/lib/api";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { OtpAuthInline } from "@/features/registration/OtpAuthInline";
@@ -46,6 +47,7 @@ function formatRemaining(dueIso: string | null | undefined, nowMs: number): stri
 
 export default function ParticipantDashboardPage() {
   const { user, isLoading, refetchUser, logout } = useAuth();
+  const toast = useToast();
   const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [selectedRegId, setSelectedRegId] = useState<string>("");
@@ -54,15 +56,15 @@ export default function ParticipantDashboardPage() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [willingBusy, setWillingBusy] = useState(false);
-  const [willingError, setWillingError] = useState<string | null>(null);
+  const setWillingError = (m: string | null) => { if (m) toast.error(m); };
   const [declineModalOpen, setDeclineModalOpen] = useState(false);
   const [declineNote, setDeclineNote] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutOrder, setCheckoutOrder] = useState<PaymentRecord | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const setCheckoutError = (m: string | null) => { if (m) toast.error(m); };
   const [pdfBusy, setPdfBusy] = useState(false);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const setPdfError = (m: string | null) => { if (m) toast.error(m); };
   const lastDashSyncRef = useRef<number>(0);
 
   useEffect(() => {
@@ -158,6 +160,11 @@ export default function ParticipantDashboardPage() {
       setRegistrations((prev) => prev.map((r) => (r.id === res.registration.id ? res.registration : r)));
       setDeclineModalOpen(false);
       setDeclineNote("");
+      toast.success(
+        willing === "YES"
+          ? "Seat priority confirmed! You are prioritized for the next payment batch."
+          : "Preference saved."
+      );
     } catch (err) {
       setWillingError((err as Error).message || "Unable to update fee willingness.");
     } finally {
@@ -198,6 +205,7 @@ export default function ParticipantDashboardPage() {
       setRegistrations((prev) => prev.map((r) => (r.id === res.registration.id ? res.registration : r)));
       if (res.registration.registration_status === "CONFIRMED") {
         setCheckoutOpen(false);
+        toast.success("Payment verified! Registration confirmed.");
       }
     } catch (err) {
       setCheckoutError((err as Error).message || "Payment verification error.");
@@ -489,10 +497,6 @@ export default function ParticipantDashboardPage() {
                       </span>
                     </div>
 
-                    {willingError && (
-                      <p className="text-xs text-rose-400">{willingError}</p>
-                    )}
-
                     {primaryReg.willing_to_pay === "NO" && primaryReg.willingness_note && (
                       <p className="text-xs text-[#AAB4C8]">
                         Your note: <span className="text-white">{primaryReg.willingness_note}</span>
@@ -654,7 +658,6 @@ export default function ParticipantDashboardPage() {
                           {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                           {pdfBusy ? "Downloading PDF..." : "Download Official Invoice PDF"}
                         </button>
-                        {pdfError && <p className="text-[11px] text-rose-400">{pdfError}</p>}
                       </div>
                     ) : primaryReg.payment_unlocked || primaryReg.registration_status === "PAYMENT_ELIGIBLE" ? (
                       <button
@@ -856,12 +859,6 @@ export default function ParticipantDashboardPage() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-
-            {checkoutError && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-                {checkoutError}
-              </div>
-            )}
 
             {checkoutBusy && !checkoutOrder ? (
               <div className="flex items-center justify-center gap-2 py-8 text-sm text-[#AAB4C8]">

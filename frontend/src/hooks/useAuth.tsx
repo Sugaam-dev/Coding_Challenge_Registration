@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 import { User } from "@/types";
 
 interface AuthContextValue {
@@ -70,7 +71,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProviderInner>{children}</AuthProviderInner>
+      <ToastProvider>
+        <AuthProviderInner>{children}</AuthProviderInner>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

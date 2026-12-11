@@ -22,4 +22,17 @@ describe("ParticipantFormFields dynamic rendering", () => {
     fireEvent.change(select, { target: { value: "freelancer" } });
     expect(onChange).toHaveBeenCalled();
   });
+
+  it("renders searchable college & branch dropdowns and supports custom branch entry", () => {
+    const p = {
+      ...emptyParticipant(true, "student@example.com"),
+      branch: "Custom Quantum Robotics",
+    };
+    const onChange = vi.fn();
+
+    render(<ParticipantFormFields value={p} onChange={onChange} />);
+    expect(screen.getByText(/Search college \/ university or select Other/i)).toBeTruthy();
+    const customInput = screen.getByPlaceholderText("Enter your Branch / Department");
+    expect((customInput as HTMLInputElement).value).toBe("Custom Quantum Robotics");
+  });
 });

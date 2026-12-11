@@ -20,7 +20,8 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
-import { apiFetch, downloadProtectedFile } from "@/lib/api";
+import { ApiError, apiFetch, downloadProtectedFile } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -44,7 +45,14 @@ import {
 import { ParticipantFormFields } from "./ParticipantFormFields";
 import { CommaListInput } from "@/components/ui/CommaListInput";
 import { OtpAuthInline } from "./OtpAuthInline";
-import { CATEGORY_LABELS, emptyParticipant, validateParticipant } from "./validation";
+import {
+  CATEGORY_LABELS,
+  SOLUTION_APPROACH_MAX_CHARS,
+  SOLUTION_APPROACH_MIN_CHARS,
+  emptyParticipant,
+  validateParticipant,
+  validateTeamInfo,
+} from "./validation";
 
 const STEP_LABELS = [
   "Challenge",
@@ -92,8 +100,11 @@ export function RegistrationWizard() {
   const [paymentReadiness, setPaymentReadiness] = useState<"SELF_OR_TEAM" | "REIMBURSEMENT" | "NEED_WAIVER">("SELF_OR_TEAM");
   const [feeCommitmentAccepted, setFeeCommitmentAccepted] = useState(false);
 
+  const toast = useToast();
   const [fieldErrors, setFieldErrors] = useState<Record<string, Record<string, string>>>({});
-  const [globalError, setGlobalError] = useState<string | null>(null);
+  const setGlobalError = (msg: string | null) => {
+    if (msg) toast.error(msg);
+  };
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftStatusMsg, setDraftStatusMsg] = useState<string | null>(null);
   const [resumableDraft, setResumableDraft] = useState<{
@@ -350,19 +361,7 @@ export function RegistrationWizard() {
     }
 
     if (step === 5) {
-      const errs: Record<string, string> = {};
-      if (regType !== "solo" && !teamInfo.team_name.trim()) {
-        errs.team_name = "Team name is required for team registrations.";
-      }
-      if (teamInfo.primary_languages.length === 0) {
-        errs.primary_languages = "Enter at least one programming language.";
-      }
-      if (teamInfo.technical_skills.length === 0) {
-        errs.technical_skills = "Enter at least one technical skill.";
-      }
-      if ((teamInfo.technical_interests || "").trim().length < 40) {
-        errs.technical_interests = "Describe your solution approach in at least 40 characters.";
-      }
+      const errs = validateTeamInfo(teamInfo, regType);
       if (Object.keys(errs).length > 0) {
         setFieldErrors({ team: errs });
         setGlobalError("Please complete the required team details.");
@@ -425,6 +424,13 @@ export function RegistrationWizard() {
           challenge_slug: regRes.registration.challenge_slug,
           registration_type: regRes.registration.registration_type,
         });
+        toast.success(
+          st === "CONFIRMED"
+            ? "Registration confirmed!"
+            : st === "UNDER_REVIEW"
+            ? "Application submitted for review."
+            : "Application added to the waitlist."
+        );
         setStep(8);
         return;
       }
@@ -439,7 +445,12 @@ export function RegistrationWizard() {
       setActivePayment(orderRes.payment);
       setStep(7);
     } catch (err) {
-      setGlobalError((err as Error).message || "Unable to submit registration.");
+      if (err instanceof ApiError && err.details && Object.keys(err.details).length > 0) {
+        const firstDetail = Object.values(err.details)[0];
+        setGlobalError(firstDetail ? `${err.message} (${firstDetail})` : err.message);
+      } else {
+        setGlobalError((err as Error).message || "Unable to submit registration.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -601,13 +612,6 @@ export function RegistrationWizard() {
               Dismiss
             </button>
           </div>
-        </div>
-      )}
-
-      {globalError && (
-        <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-          <span>{globalError}</span>
         </div>
       )}
 
@@ -866,10 +870,18 @@ export function RegistrationWizard() {
                   </label>
                   <input
                     type="text"
+                    maxLength={150}
                     value={teamInfo.team_name}
-                    onChange={(e) => setTeamInfo({ ...teamInfo, team_name: e.target.value })}
-                    placeholder={isSoloTier ? "Optional handle or team name" : "e.g. CivicStack"}
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    onChange={(e) => {
+                      setTeamInfo({ ...teamInfo, team_name: e.target.value });
+                      if (fieldErrors.team?.team_name) {
+                        setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, team_name: "" } });
+                      }
+                    }}
+                    placeholder={isSoloTier ? "Optional handle or team name (max 150 chars)" : "e.g. CivicStack (2–150 chars)"}
+                    className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
+                      fieldErrors.team?.team_name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+                    }`}
                   />
                   {fieldErrors.team?.team_name && (
                     <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.team_name}</p>
@@ -918,20 +930,24 @@ export function RegistrationWizard() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#AAB4C8]">
-                    Technology Stack (comma-separated)
-                  </label>
+                  <label className="block text-xs font-medium text-[#AAB4C8]">Technology Stack (comma-separated)</label>
                   <CommaListInput
                     value={teamInfo.tech_stack}
-                    onChange={(tech_stack) =>
+                    onChange={(tech_stack) => {
                       setTeamInfo({
                         ...teamInfo,
                         tech_stack,
-                      })
-                    }
+                      });
+                      if (fieldErrors.team?.tech_stack) {
+                        setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, tech_stack: "" } });
+                      }
+                    }}
                     placeholder="Next.js, Go, PostgreSQL, Docker"
                     className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
                   />
+                  {fieldErrors.team?.tech_stack && (
+                    <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.tech_stack}</p>
+                  )}
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -939,46 +955,94 @@ export function RegistrationWizard() {
                     <label className="block text-xs font-medium text-[#AAB4C8]">GitHub URL (optional)</label>
                     <input
                       type="url"
+                      maxLength={500}
                       value={teamInfo.github_url || ""}
-                      onChange={(e) => setTeamInfo({ ...teamInfo, github_url: e.target.value })}
+                      onChange={(e) => {
+                        setTeamInfo({ ...teamInfo, github_url: e.target.value });
+                        if (fieldErrors.team?.github_url) {
+                          setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, github_url: "" } });
+                        }
+                      }}
                       placeholder="https://github.com/..."
-                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                      className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
+                        fieldErrors.team?.github_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+                      }`}
                     />
+                    {fieldErrors.team?.github_url && (
+                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.github_url}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-[#AAB4C8]">LinkedIn URL (optional)</label>
                     <input
                       type="url"
+                      maxLength={500}
                       value={teamInfo.linkedin_url || ""}
-                      onChange={(e) => setTeamInfo({ ...teamInfo, linkedin_url: e.target.value })}
+                      onChange={(e) => {
+                        setTeamInfo({ ...teamInfo, linkedin_url: e.target.value });
+                        if (fieldErrors.team?.linkedin_url) {
+                          setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, linkedin_url: "" } });
+                        }
+                      }}
                       placeholder="https://linkedin.com/in/..."
-                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                      className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
+                        fieldErrors.team?.linkedin_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+                      }`}
                     />
+                    {fieldErrors.team?.linkedin_url && (
+                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.linkedin_url}</p>
+                    )}
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="block text-xs font-medium text-[#AAB4C8]">
-                      Initial Solution Approach / Technical Interests * (min 40 characters)
+                      Initial Solution Approach / Technical Interests * (40–2,000 chars)
                     </label>
-                    <span className={`text-[11px] ${(teamInfo.technical_interests || "").trim().length >= 40 ? "text-emerald-400" : "text-[#AAB4C8]"}`}>
-                      {(teamInfo.technical_interests || "").trim().length} / 40+ chars
-                    </span>
+                    {(() => {
+                      const len = (teamInfo.technical_interests || "").trim().length;
+                      const colorClass =
+                        len > SOLUTION_APPROACH_MAX_CHARS
+                          ? "text-rose-400 font-semibold"
+                          : len >= SOLUTION_APPROACH_MIN_CHARS
+                          ? "text-emerald-400"
+                          : "text-[#AAB4C8]";
+                      return (
+                        <span className={`text-[11px] ${colorClass}`}>
+                          {len} / {SOLUTION_APPROACH_MAX_CHARS} chars
+                        </span>
+                      );
+                    })()}
                   </div>
                   <textarea
                     rows={3}
-                    maxLength={2000}
                     value={teamInfo.technical_interests || ""}
                     onChange={(e) => {
-                      setTeamInfo({ ...teamInfo, technical_interests: e.target.value });
-                      if (fieldErrors.team?.technical_interests) {
-                        setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, technical_interests: "" } });
+                      const nextVal = e.target.value;
+                      const nextLen = nextVal.trim().length;
+                      setTeamInfo({ ...teamInfo, technical_interests: nextVal });
+                      if (nextLen > SOLUTION_APPROACH_MAX_CHARS) {
+                        setFieldErrors({
+                          ...fieldErrors,
+                          team: {
+                            ...fieldErrors.team,
+                            technical_interests: `Maximum ${SOLUTION_APPROACH_MAX_CHARS.toLocaleString()} characters allowed (currently ${nextLen.toLocaleString()} / ${SOLUTION_APPROACH_MAX_CHARS.toLocaleString()}).`,
+                          },
+                        });
+                      } else if (fieldErrors.team?.technical_interests) {
+                        setFieldErrors({
+                          ...fieldErrors,
+                          team: { ...fieldErrors.team, technical_interests: "" },
+                        });
                       }
                     }}
-                    placeholder="Briefly describe the architecture or prototype plan your team intends to build for the selected problem (min 40 chars)..."
+                    placeholder="Briefly describe the architecture or prototype plan your team intends to build for the selected problem (40–2,000 chars)..."
                     className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
-                      fieldErrors.team?.technical_interests ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+                      fieldErrors.team?.technical_interests ||
+                      (teamInfo.technical_interests || "").trim().length > SOLUTION_APPROACH_MAX_CHARS
+                        ? "border-rose-500/80 bg-rose-500/5"
+                        : "border-white/15 bg-[#080D1B]"
                     }`}
                   />
                   {fieldErrors.team?.technical_interests && (

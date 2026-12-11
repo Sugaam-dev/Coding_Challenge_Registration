@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/ToastProvider";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { PaymentRecord, Registration, Submission } from "@/types";
-import { CheckCircle2, CreditCard, Loader2, Lock, Send } from "lucide-react";
+import { AlertCircle, Award, CheckCircle2, Clock, CreditCard, Loader2, Lock, Send, Trophy } from "lucide-react";
 
 const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
 const HTTP_URL_RE = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
@@ -16,6 +17,7 @@ export function DashboardSubmissionsPanel({
   reg: Registration;
   onRefresh: () => void;
 }) {
+  const toast = useToast();
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [r1, setR1] = useState({ title: "", summary: "", pitch_url: "" });
   const [r2, setR2] = useState({
@@ -27,7 +29,6 @@ export function DashboardSubmissionsPanel({
     setup_notes: "",
     test_results: "",
   });
-  const [msg, setMsg] = useState<string | null>(null);
   const [subErrs, setSubErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -80,15 +81,17 @@ export function DashboardSubmissionsPanel({
   const validateRound = (roundNumber: 1 | 2): boolean => {
     const errs: Record<string, string> = {};
     if (roundNumber === 1) {
-      if (r1.title.trim().length < 3) errs.r1_title = "Solution title must be at least 3 characters.";
-      if (!HTTP_URL_RE.test(r1.pitch_url.trim())) errs.r1_pitch_url = "Enter a valid https:// or http:// URL.";
-      if (r1.summary.trim().length < 20) errs.r1_summary = "Summary must be at least 20 characters.";
+      if (r1.title.trim().length < 3 || r1.title.trim().length > 200) errs.r1_title = "Solution title must be 3–200 characters.";
+      if (!HTTP_URL_RE.test(r1.pitch_url.trim()) || r1.pitch_url.trim().length > 500) errs.r1_pitch_url = "Enter a valid https:// or http:// URL (max 500 chars).";
+      if (r1.summary.trim().length < 20 || r1.summary.trim().length > 5000) errs.r1_summary = "Summary must be 20–5,000 characters.";
     } else {
-      if (r2.title.trim().length < 3) errs.r2_title = "Prototype title must be at least 3 characters.";
-      if (!HTTP_URL_RE.test(r2.repo_url.trim())) errs.r2_repo_url = "Enter a valid https:// or http:// repository URL.";
-      if (!HTTP_URL_RE.test(r2.demo_video_url.trim())) errs.r2_demo_video_url = "Enter a valid https:// or http:// demo video URL.";
-      if (r2.live_url.trim() && !HTTP_URL_RE.test(r2.live_url.trim())) errs.r2_live_url = "Enter a valid https:// or http:// live URL.";
-      if (r2.summary.trim().length < 20) errs.r2_summary = "Summary must be at least 20 characters.";
+      if (r2.title.trim().length < 3 || r2.title.trim().length > 200) errs.r2_title = "Prototype title must be 3–200 characters.";
+      if (!HTTP_URL_RE.test(r2.repo_url.trim()) || r2.repo_url.trim().length > 500) errs.r2_repo_url = "Enter a valid https:// or http:// repository URL (max 500 chars).";
+      if (!HTTP_URL_RE.test(r2.demo_video_url.trim()) || r2.demo_video_url.trim().length > 500) errs.r2_demo_video_url = "Enter a valid https:// or http:// demo video URL (max 500 chars).";
+      if (r2.live_url.trim() && (!HTTP_URL_RE.test(r2.live_url.trim()) || r2.live_url.trim().length > 500)) errs.r2_live_url = "Enter a valid https:// or http:// live URL (max 500 chars).";
+      if (r2.summary.trim().length < 20 || r2.summary.trim().length > 5000) errs.r2_summary = "Summary must be 20–5,000 characters.";
+      if (r2.setup_notes.trim().length > 5000) errs.r2_setup_notes = "Setup notes must be 5,000 characters or fewer.";
+      if (r2.test_results.trim().length > 5000) errs.r2_test_results = "Test results must be 5,000 characters or fewer.";
     }
     setSubErrs(errs);
     return Object.keys(errs).length === 0;
@@ -98,7 +101,6 @@ export function DashboardSubmissionsPanel({
     e.preventDefault();
     if (!validateRound(roundNumber)) return;
     setBusy(true);
-    setMsg(null);
     try {
       await apiFetch(`/registrations/${reg.id}/submissions`, {
         method: "PUT",
@@ -108,10 +110,10 @@ export function DashboardSubmissionsPanel({
             : { round_number: 2, ...r2 }
         ),
       });
-      setMsg(`Round ${roundNumber} solution saved.`);
+      toast.success(`Round ${roundNumber} solution saved.`);
       loadSubs();
     } catch (err) {
-      setMsg((err as Error).message || "Submission failed.");
+      toast.error((err as Error).message || "Submission failed.");
     } finally {
       setBusy(false);
     }
@@ -119,7 +121,6 @@ export function DashboardSubmissionsPanel({
 
   const handlePaySelectionFee = async () => {
     setBusy(true);
-    setMsg(null);
     try {
       const orderRes = await apiFetch<{ payment: PaymentRecord }>("/payments/create-order", {
         method: "POST",
@@ -129,7 +130,7 @@ export function DashboardSubmissionsPanel({
       if (orderRes.payment.provider === "cashfree" && orderRes.payment.provider_session_id) {
         const cfRes = await launchCashfreeCheckout(orderRes.payment.provider_session_id);
         if (!cfRes.completed && cfRes.error) {
-          setMsg(cfRes.error);
+          toast.warning(cfRes.error);
         }
         const ver = await apiFetch<{ payment: PaymentRecord }>("/payments/verify", {
           method: "POST",
@@ -137,10 +138,10 @@ export function DashboardSubmissionsPanel({
           body: JSON.stringify({ order_id: orderRes.payment.order_id }),
         });
         if (ver.payment.payment_status === "SUCCESS") {
-          setMsg("Selection fee paid! Round 2 submission is now unlocked.");
+          toast.success("Selection fee paid! Round 2 submission is now unlocked.");
           onRefresh();
         } else {
-          setMsg(`Payment status: ${ver.payment.payment_status}. Please complete payment to unlock Round 2.`);
+          toast.info(`Payment status: ${ver.payment.payment_status}. Please complete payment to unlock Round 2.`);
         }
       } else if (IS_DEV_MODE) {
         await apiFetch("/payments/verify", {
@@ -148,13 +149,13 @@ export function DashboardSubmissionsPanel({
           headers: { "Idempotency-Key": `sel_ver_${orderRes.payment.order_id}` },
           body: JSON.stringify({ order_id: orderRes.payment.order_id, simulate_outcome: "success" }),
         });
-        setMsg("Selection fee paid! Round 2 submission is now unlocked.");
+        toast.success("Selection fee paid! Round 2 submission is now unlocked.");
         onRefresh();
       } else {
-        setMsg(`Order ${orderRes.payment.order_id} created. Complete payment via gateway.`);
+        toast.info(`Order ${orderRes.payment.order_id} created. Complete payment via gateway.`);
       }
     } catch (err) {
-      setMsg((err as Error).message || "Unable to initiate selection payment.");
+      toast.error((err as Error).message || "Unable to initiate selection payment.");
     } finally {
       setBusy(false);
     }
@@ -162,9 +163,83 @@ export function DashboardSubmissionsPanel({
 
   const s1 = submissions.find((s) => s.round_number === 1);
   const s2 = submissions.find((s) => s.round_number === 2);
+  const selStatus = (reg.selection_status || "NONE").toUpperCase();
+  const r1Status = (s1?.review_status || "").toUpperCase();
+  const r2Status = (s2?.review_status || "").toUpperCase();
+
+  const isWinner = selStatus === "WINNER" || r2Status === "WINNER" || r1Status === "WINNER";
+  const isFinalist = !isWinner && (selStatus === "FINALIST" || r2Status === "FINALIST" || r1Status === "FINALIST");
+  const isRejectedStage = selStatus === "NOT_SELECTED" || r2Status === "NOT_SELECTED" || r1Status === "NOT_SELECTED";
+  const isWaitlistedStage =
+    !isWinner &&
+    !isFinalist &&
+    !isRejectedStage &&
+    (selStatus === "WAITLISTED" || r2Status === "WAITLISTED" || r1Status === "WAITLISTED");
+
+  const evaluatedRoundLabel =
+    Boolean(s2) || r2Status !== "" ? "Round 2 — Prototype & Demo" : "Round 1 — Problem Pitch";
+  const stageEvaluated = isWinner || isFinalist || isRejectedStage || isWaitlistedStage;
+  const canEditR1 = r1Unlocked && !stageEvaluated && selStatus !== "SHORTLISTED" && r1Status !== "SHORTLISTED";
+  const showR2Content = r2Unlocked || Boolean(s2);
+  const canEditR2 = r2Unlocked && !stageEvaluated;
 
   return (
     <div className="space-y-6">
+      {isWinner && (
+        <div className="rounded-2xl border border-amber-400/50 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent p-5 text-xs">
+          <div className="flex items-start gap-3">
+            <Trophy className="h-5 w-5 shrink-0 text-amber-300 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-amber-200">Congratulations — Challenge Winner!</p>
+              <p className="text-[#DCE3F2] leading-relaxed">
+                Your team has been selected as an official Winner of CodeArena. Our organizing team has emailed your squad with prize disbursement & recognition details.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isFinalist && (
+        <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/10 p-5 text-xs">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-300 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-emerald-200">Qualified for Round 3 — Grand Finale!</p>
+              <p className="text-[#DCE3F2] leading-relaxed">
+                Your prototype cleared Round 2 evaluation and advanced to the live Grand Finale jury presentation. Your submitted Round 1 & Round 2 records remain locked below for reference.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isWaitlistedStage && (
+        <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-5 text-xs">
+          <div className="flex items-start gap-3">
+            <Clock className="h-5 w-5 shrink-0 text-amber-300 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-amber-200">{evaluatedRoundLabel} — Waitlisted</p>
+              <p className="text-[#DCE3F2] leading-relaxed">
+                Your submission is currently on the waitlist after {evaluatedRoundLabel}. We will notify your entire squad via email immediately if a slot opens up.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isRejectedStage && (
+        <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-5 text-xs">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 shrink-0 text-rose-300 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-rose-200">{evaluatedRoundLabel} — Not Selected for Next Round</p>
+              <p className="text-[#DCE3F2] leading-relaxed">
+                Thank you for competing in CodeArena. After {evaluatedRoundLabel}, your team did not advance further. Any previously submitted details and reviewer feedback remain visible below.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       {selDue && (
         <div className="rounded-2xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -187,13 +262,6 @@ export function DashboardSubmissionsPanel({
         </div>
       )}
 
-      {msg && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-4 py-2.5 text-xs text-[#00D4FF]">
-          <CheckCircle2 className="h-4 w-4" />
-          <span>{msg}</span>
-        </div>
-      )}
-
       {/* ROUND 1 SUBMISSION */}
       <form onSubmit={(e) => submitRound(1, e)} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -213,19 +281,28 @@ export function DashboardSubmissionsPanel({
           </div>
         ) : (
           <>
+            {s1?.reviewer_notes && (
+              <div className="rounded-xl border border-[#00D4FF]/25 bg-[#00D4FF]/5 px-4 py-3 text-[#DCE3F2]">
+                <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#00D4FF]">
+                  <Award className="h-3.5 w-3.5" /> Judge Feedback — Round 1
+                </div>
+                <p className="leading-relaxed">{s1.reviewer_notes}</p>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <input
                   required
                   minLength={3}
                   maxLength={200}
+                  readOnly={!canEditR1}
                   placeholder="Solution Title *"
                   value={r1.title}
                   onChange={(e) => {
                     setR1({ ...r1, title: e.target.value });
                     if (subErrs.r1_title) setSubErrs({ ...subErrs, r1_title: "" });
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR1 ? "opacity-80 cursor-default " : ""}${subErrs.r1_title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
                 {subErrs.r1_title && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_title}</p>}
               </div>
@@ -234,13 +311,14 @@ export function DashboardSubmissionsPanel({
                   required
                   type="url"
                   maxLength={500}
+                  readOnly={!canEditR1}
                   placeholder="Pitch Deck / Document URL (https://...) *"
                   value={r1.pitch_url}
                   onChange={(e) => {
                     setR1({ ...r1, pitch_url: e.target.value });
                     if (subErrs.r1_pitch_url) setSubErrs({ ...subErrs, r1_pitch_url: "" });
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_pitch_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR1 ? "opacity-80 cursor-default " : ""}${subErrs.r1_pitch_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
                 {subErrs.r1_pitch_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_pitch_url}</p>}
               </div>
@@ -251,27 +329,34 @@ export function DashboardSubmissionsPanel({
                 minLength={20}
                 rows={3}
                 maxLength={5000}
+                readOnly={!canEditR1}
                 placeholder="Solution Summary & Architecture Approach (min 20 chars) *"
                 value={r1.summary}
                 onChange={(e) => {
                   setR1({ ...r1, summary: e.target.value });
                   if (subErrs.r1_summary) setSubErrs({ ...subErrs, r1_summary: "" });
                 }}
-                className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR1 ? "opacity-80 cursor-default " : ""}${subErrs.r1_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
               <div className="mt-1 flex justify-between text-[11px]">
                 <span className="text-rose-400">{subErrs.r1_summary || ""}</span>
                 <span className="text-[#7D8AA4]">{r1.summary.trim().length}/5000 chars (min 20)</span>
               </div>
             </div>
-            <button
-              type="submit"
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-60"
-            >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              {busy ? "Submitting..." : s1 ? "Update Round 1 Pitch" : "Submit Round 1 Pitch"}
-            </button>
+            {canEditR1 ? (
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-60"
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                {busy ? "Submitting..." : s1 ? "Update Round 1 Pitch" : "Submit Round 1 Pitch"}
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#AAB4C8]">
+                <Lock className="h-3.5 w-3.5 text-[#00D4FF]" /> Round 1 pitch is locked after evaluation.
+              </div>
+            )}
           </>
         )}
       </form>
@@ -289,28 +374,39 @@ export function DashboardSubmissionsPanel({
             </span>
           )}
         </div>
-        {!r2Unlocked ? (
+        {!showR2Content ? (
           <div className="flex items-center gap-2 text-[#AAB4C8]">
             <Lock className="h-4 w-4 text-amber-300" />
             {selDue
               ? "Pay the remaining selection fee above to unlock Round 2."
-              : "Round 2 unlocks after your Round 1 pitch is shortlisted."}
+              : isRejectedStage || isWaitlistedStage
+                ? "Round 2 is unavailable based on Round 1 evaluation results."
+                : "Round 2 unlocks after your Round 1 pitch is shortlisted."}
           </div>
         ) : (
           <>
+            {s2?.reviewer_notes && (
+              <div className="rounded-xl border border-[#00D4FF]/25 bg-[#00D4FF]/5 px-4 py-3 text-[#DCE3F2]">
+                <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#00D4FF]">
+                  <Award className="h-3.5 w-3.5" /> Judge Feedback — Round 2
+                </div>
+                <p className="leading-relaxed">{s2.reviewer_notes}</p>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <input
                   required
                   minLength={3}
                   maxLength={200}
+                  readOnly={!canEditR2}
                   placeholder="Prototype Title * (3-200 chars)"
                   value={r2.title}
                   onChange={(e) => {
                     setR2({ ...r2, title: e.target.value });
                     if (subErrs.r2_title) setSubErrs({ ...subErrs, r2_title: "" });
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
                 {subErrs.r2_title && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_title}</p>}
               </div>
@@ -319,13 +415,14 @@ export function DashboardSubmissionsPanel({
                   required
                   type="url"
                   maxLength={500}
+                  readOnly={!canEditR2}
                   placeholder="GitHub / GitLab Repository URL (https://...) *"
                   value={r2.repo_url}
                   onChange={(e) => {
                     setR2({ ...r2, repo_url: e.target.value });
                     if (subErrs.r2_repo_url) setSubErrs({ ...subErrs, r2_repo_url: "" });
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_repo_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_repo_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
                 {subErrs.r2_repo_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_repo_url}</p>}
               </div>
@@ -334,13 +431,14 @@ export function DashboardSubmissionsPanel({
                   required
                   type="url"
                   maxLength={500}
+                  readOnly={!canEditR2}
                   placeholder="3-Min Demo Video URL (https://...) *"
                   value={r2.demo_video_url}
                   onChange={(e) => {
                     setR2({ ...r2, demo_video_url: e.target.value });
                     if (subErrs.r2_demo_video_url) setSubErrs({ ...subErrs, r2_demo_video_url: "" });
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_demo_video_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_demo_video_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
                 {subErrs.r2_demo_video_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_demo_video_url}</p>}
               </div>
@@ -348,13 +446,14 @@ export function DashboardSubmissionsPanel({
                 <input
                   type="url"
                   maxLength={500}
+                  readOnly={!canEditR2}
                   placeholder="Live Deployed URL (optional, https://...)"
                   value={r2.live_url}
                   onChange={(e) => {
                     setR2({ ...r2, live_url: e.target.value });
                     if (subErrs.r2_live_url) setSubErrs({ ...subErrs, r2_live_url: "" });
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_live_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_live_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
                 {subErrs.r2_live_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_live_url}</p>}
               </div>
@@ -365,13 +464,14 @@ export function DashboardSubmissionsPanel({
                 minLength={20}
                 rows={3}
                 maxLength={5000}
+                readOnly={!canEditR2}
                 placeholder="Technical Summary * (min 20 chars)"
                 value={r2.summary}
                 onChange={(e) => {
                   setR2({ ...r2, summary: e.target.value });
                   if (subErrs.r2_summary) setSubErrs({ ...subErrs, r2_summary: "" });
                 }}
-                className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
               <div className="mt-1 flex justify-between text-[11px]">
                 <span className="text-rose-400">{subErrs.r2_summary || ""}</span>
@@ -379,28 +479,50 @@ export function DashboardSubmissionsPanel({
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <textarea
-                rows={2}
-                placeholder="Setup & Run Notes"
-                value={r2.setup_notes}
-                onChange={(e) => setR2({ ...r2, setup_notes: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-              <textarea
-                rows={2}
-                placeholder="Test Results"
-                value={r2.test_results}
-                onChange={(e) => setR2({ ...r2, test_results: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
+              <div>
+                <textarea
+                  rows={2}
+                  maxLength={5000}
+                  readOnly={!canEditR2}
+                  placeholder="Setup & Run Notes (max 5000 chars)"
+                  value={r2.setup_notes}
+                  onChange={(e) => {
+                    setR2({ ...r2, setup_notes: e.target.value });
+                    if (subErrs.r2_setup_notes) setSubErrs({ ...subErrs, r2_setup_notes: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_setup_notes ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r2_setup_notes && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_setup_notes}</p>}
+              </div>
+              <div>
+                <textarea
+                  rows={2}
+                  maxLength={5000}
+                  readOnly={!canEditR2}
+                  placeholder="Test Results (max 5000 chars)"
+                  value={r2.test_results}
+                  onChange={(e) => {
+                    setR2({ ...r2, test_results: e.target.value });
+                    if (subErrs.r2_test_results) setSubErrs({ ...subErrs, r2_test_results: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR2 ? "opacity-80 cursor-default " : ""}${subErrs.r2_test_results ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r2_test_results && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_test_results}</p>}
+              </div>
             </div>
-            <button
-              type="submit"
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" /> {s2 ? "Update Round 2 Prototype" : "Submit Round 2 Prototype"}
-            </button>
+            {canEditR2 ? (
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" /> {s2 ? "Update Round 2 Prototype" : "Submit Round 2 Prototype"}
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#AAB4C8]">
+                <Lock className="h-3.5 w-3.5 text-[#00D4FF]" /> Round 2 prototype is locked after evaluation.
+              </div>
+            )}
           </>
         )}
       </form>

@@ -296,8 +296,10 @@ export interface Registration {
   payment_unlocked_at?: string | null;
   payment_due_at?: string | null;
   admin_decision_note?: string;
+  consent_accepted_at?: string;
   confirmed_at?: string;
   created_at: string;
+  team?: TeamInfo;
   participants?: Participant[];
   payments?: PaymentRecord[];
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isValidPhoneNumber } from "react-phone-number-input";
-import { Participant, ParticipantCategory } from "@/types";
+import { Participant, ParticipantCategory, RegistrationType, TeamInfo } from "@/types";
 
 export const CATEGORY_LABELS: Record<ParticipantCategory, string> = {
   college_student: "College Student",
@@ -64,58 +64,120 @@ export function emptyParticipant(isLeader: boolean, defaultEmail = ""): Particip
   };
 }
 
+export const SOLUTION_APPROACH_MIN_CHARS = 40;
+export const SOLUTION_APPROACH_MAX_CHARS = 2000;
+export const TEAM_TAG_MAX_ITEMS = 30;
+export const TEAM_TAG_MAX_LEN = 60;
+
+function checkRequiredStr(errs: Record<string, string>, key: string, label: string, raw: string | undefined, minLen: number, maxLen: number) {
+  const len = (raw || "").trim().length;
+  if (len < minLen) {
+    errs[key] = minLen <= 1 ? `${label} is required.` : `${label} must be at least ${minLen} characters.`;
+    return;
+  }
+  if (len > maxLen) {
+    errs[key] = `${label} must be ${maxLen} characters or fewer.`;
+  }
+}
+
+function checkTagList(
+  errs: Record<string, string>,
+  key: string,
+  label: string,
+  items: string[] | undefined,
+  required: boolean
+) {
+  const clean = (items || []).map((s) => s.trim()).filter(Boolean);
+  if (required && clean.length === 0) {
+    errs[key] = `Enter at least one ${label}.`;
+    return;
+  }
+  if (clean.length > TEAM_TAG_MAX_ITEMS) {
+    errs[key] = `Maximum ${TEAM_TAG_MAX_ITEMS} ${label} items allowed.`;
+    return;
+  }
+  if (clean.some((item) => item.length > TEAM_TAG_MAX_LEN)) {
+    errs[key] = `Each ${label} item must be ${TEAM_TAG_MAX_LEN} characters or fewer.`;
+  }
+}
+
 export function validateParticipant(p: Participant): Record<string, string> {
   const errs: Record<string, string> = {};
-  if (!p.full_name.trim()) errs.full_name = "Full name is required.";
-  else if (p.full_name.trim().length > 150) errs.full_name = "Full name must be 150 characters or fewer.";
-  if (!emailRegex.test(p.email.trim())) errs.email = "Enter a valid email address.";
+  checkRequiredStr(errs, "full_name", "Full name", p.full_name, 2, 150);
+  if (!emailRegex.test(p.email.trim()) || p.email.trim().length > 255) {
+    errs.email = "Enter a valid email address (255 chars or fewer).";
+  }
   if (!isValidPhone(p.phone)) errs.phone = "Enter a valid mobile number (8–15 digits).";
-  if (!p.city.trim() || p.city.trim().length > 100) errs.city = "Valid city (1–100 chars) is required.";
-  if (!p.state.trim() || p.state.trim().length > 100) errs.state = "Valid state (1–100 chars) is required.";
-  if (!p.country.trim()) errs.country = "Country is required.";
-  if (!isValidHttpUrl(p.portfolio_url)) errs.portfolio_url = "Portfolio URL must start with http:// or https://.";
-  if (!isValidHttpUrl(p.github_url)) errs.github_url = "GitHub URL must start with http:// or https://.";
-  if (!isValidHttpUrl(p.linkedin_url)) errs.linkedin_url = "LinkedIn URL must start with http:// or https://.";
+  checkRequiredStr(errs, "city", "City", p.city, 1, 100);
+  checkRequiredStr(errs, "state", "State", p.state, 1, 100);
+  checkRequiredStr(errs, "country", "Country", p.country, 1, 100);
+  if (!isValidHttpUrl(p.portfolio_url)) errs.portfolio_url = "Portfolio URL must start with http:// or https:// (max 500 chars).";
+  if (!isValidHttpUrl(p.github_url)) errs.github_url = "GitHub URL must start with http:// or https:// (max 500 chars).";
+  if (!isValidHttpUrl(p.linkedin_url)) errs.linkedin_url = "LinkedIn URL must start with http:// or https:// (max 500 chars).";
 
   switch (p.participant_category) {
     case "college_student":
-      if (!p.college_name?.trim()) errs.college_name = "College/University name is required.";
-      if (!p.degree?.trim()) errs.degree = "Degree/Course is required.";
-      if (!p.branch?.trim()) errs.branch = "Branch/Department is required.";
-      if (!p.current_year_of_study?.trim()) errs.current_year_of_study = "Current year of study is required.";
+      checkRequiredStr(errs, "college_name", "College/University name", p.college_name, 1, 200);
+      checkRequiredStr(errs, "degree", "Degree/Course", p.degree, 1, 120);
+      checkRequiredStr(errs, "branch", "Branch/Department", p.branch, 1, 120);
+      checkRequiredStr(errs, "current_year_of_study", "Current year of study", p.current_year_of_study, 1, 40);
       if (!p.graduation_year || p.graduation_year < 2020 || p.graduation_year > 2035) {
         errs.graduation_year = "Enter expected graduation year (2020–2035).";
       }
-      if (!p.college_city?.trim()) errs.college_city = "College city is required.";
-      if (!p.college_state?.trim()) errs.college_state = "College state is required.";
+      checkRequiredStr(errs, "college_city", "College city", p.college_city, 1, 100);
+      checkRequiredStr(errs, "college_state", "College state", p.college_state, 1, 100);
       break;
     case "recent_graduate":
-      if (!p.college_name?.trim()) errs.college_name = "College/University is required.";
-      if (!p.degree?.trim()) errs.degree = "Degree is required.";
-      if (!p.branch?.trim()) errs.branch = "Branch is required.";
+      checkRequiredStr(errs, "college_name", "College/University", p.college_name, 1, 200);
+      checkRequiredStr(errs, "degree", "Degree", p.degree, 1, 120);
+      checkRequiredStr(errs, "branch", "Branch", p.branch, 1, 120);
       if (!p.graduation_year || p.graduation_year < 2015 || p.graduation_year > 2030) {
         errs.graduation_year = "Enter graduation year (2015–2030).";
       }
-      if (!p.current_occupation?.trim()) errs.current_occupation = "Current occupation is required.";
+      checkRequiredStr(errs, "current_occupation", "Current occupation", p.current_occupation, 1, 150);
       break;
     case "working_professional":
-      if (!p.organisation?.trim()) errs.organisation = "Current organisation is required.";
-      if (!p.designation?.trim()) errs.designation = "Job designation is required.";
+      checkRequiredStr(errs, "organisation", "Current organisation", p.organisation, 1, 200);
+      checkRequiredStr(errs, "designation", "Job designation", p.designation, 1, 120);
       if (p.experience_years === null || p.experience_years === undefined || p.experience_years < 0 || p.experience_years > 60) {
         errs.experience_years = "Years of experience must be between 0 and 60.";
       }
-      if (!p.industry_domain?.trim()) errs.industry_domain = "Industry/Domain is required.";
+      checkRequiredStr(errs, "industry_domain", "Industry/Domain", p.industry_domain, 1, 120);
       break;
     case "freelancer":
-      if (!p.current_occupation?.trim()) errs.current_occupation = "Current occupation is required.";
-      if (!p.primary_skills || p.primary_skills.length === 0) {
-        errs.primary_skills = "Enter at least one primary technical skill.";
-      }
+      checkRequiredStr(errs, "current_occupation", "Current occupation", p.current_occupation, 1, 150);
+      checkTagList(errs, "primary_skills", "primary technical skill", p.primary_skills, true);
       break;
     case "other":
-      if (!p.current_occupation?.trim()) errs.current_occupation = "Current occupation is required.";
-      if (!p.technical_background?.trim()) errs.technical_background = "Technical background is required.";
+      checkRequiredStr(errs, "current_occupation", "Current occupation", p.current_occupation, 1, 150);
+      checkRequiredStr(errs, "technical_background", "Technical background", p.technical_background, 1, 2000);
       break;
+  }
+  return errs;
+}
+
+export function validateTeamInfo(teamInfo: TeamInfo, regType: RegistrationType): Record<string, string> {
+  const errs: Record<string, string> = {};
+  const teamNameLen = (teamInfo.team_name || "").trim().length;
+  if (regType !== "solo") {
+    checkRequiredStr(errs, "team_name", "Team name", teamInfo.team_name, 2, 150);
+  } else if (teamNameLen > 150) {
+    errs.team_name = "Team name must be 150 characters or fewer.";
+  }
+  checkTagList(errs, "primary_languages", "programming language", teamInfo.primary_languages, true);
+  checkTagList(errs, "technical_skills", "technical skill", teamInfo.technical_skills, true);
+  checkTagList(errs, "tech_stack", "technology stack", teamInfo.tech_stack, false);
+  if (!isValidHttpUrl(teamInfo.github_url)) {
+    errs.github_url = "Team GitHub URL must start with http:// or https:// (max 500 chars).";
+  }
+  if (!isValidHttpUrl(teamInfo.linkedin_url)) {
+    errs.linkedin_url = "Team LinkedIn URL must start with http:// or https:// (max 500 chars).";
+  }
+  const approachLen = (teamInfo.technical_interests || "").trim().length;
+  if (approachLen < SOLUTION_APPROACH_MIN_CHARS) {
+    errs.technical_interests = `Describe your solution approach in at least ${SOLUTION_APPROACH_MIN_CHARS} characters.`;
+  } else if (approachLen > SOLUTION_APPROACH_MAX_CHARS) {
+    errs.technical_interests = `Initial Solution Approach / Technical Interests must be ${SOLUTION_APPROACH_MAX_CHARS.toLocaleString()} characters or fewer (currently ${approachLen.toLocaleString()}).`;
   }
   return errs;
 }
@@ -127,5 +189,9 @@ export const teamInfoSchema = z.object({
   tech_stack: z.array(z.string()),
   github_url: z.string().optional(),
   linkedin_url: z.string().optional(),
-  technical_interests: z.string().optional(),
+  technical_interests: z
+    .string()
+    .trim()
+    .min(SOLUTION_APPROACH_MIN_CHARS, `Describe your solution approach in at least ${SOLUTION_APPROACH_MIN_CHARS} characters.`)
+    .max(SOLUTION_APPROACH_MAX_CHARS, `Initial Solution Approach / Technical Interests must be ${SOLUTION_APPROACH_MAX_CHARS} characters or fewer.`),
 });
