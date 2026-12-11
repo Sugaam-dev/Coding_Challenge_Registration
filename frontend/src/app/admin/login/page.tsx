@@ -10,19 +10,33 @@ export default function AdminLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const validate = () => {
+    const errs: { email?: string; password?: string } = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errs.email = "Enter a valid administrator email address.";
+    }
+    if (password.length < 8) {
+      errs.password = "Password must be at least 8 characters.";
+    }
+    setFieldErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+    if (!validate()) return;
+    setLoading(true);
     try {
       await apiFetch("/admin/auth/login", {
         method: "POST",
         isAdmin: true,
         skipRefresh: true,
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       router.push("/admin");
     } catch (err) {
@@ -45,26 +59,51 @@ export default function AdminLoginPage() {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#AAB4C8]">Admin Email</label>
+            <label className="block text-xs font-medium text-[#AAB4C8]">Admin Email *</label>
             <input
               type="email"
               required
+              maxLength={254}
+              placeholder="admin@pmrgsolution.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (fieldErrors.email) setFieldErrors({ ...fieldErrors, email: undefined });
+              }}
+              className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#00D4FF] focus:outline-none ${
+                fieldErrors.email ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+              }`}
             />
+            {fieldErrors.email ? (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.email}</p>
+            ) : (
+              <p className="mt-1 text-[11px] text-[#7D8AA4]">Use your assigned organiser administrator email.</p>
+            )}
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#AAB4C8]">Password</label>
+            <label className="block text-xs font-medium text-[#AAB4C8]">Password *</label>
             <input
               type="password"
               required
+              minLength={8}
+              maxLength={128}
+              placeholder="Minimum 8 characters"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (fieldErrors.password) setFieldErrors({ ...fieldErrors, password: undefined });
+              }}
+              className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#00D4FF] focus:outline-none ${
+                fieldErrors.password ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+              }`}
             />
+            {fieldErrors.password ? (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.password}</p>
+            ) : (
+              <p className="mt-1 text-[11px] text-[#7D8AA4]">Enter your admin password (min 8 characters).</p>
+            )}
           </div>
 
           {error && (

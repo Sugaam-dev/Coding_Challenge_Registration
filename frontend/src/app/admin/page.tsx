@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getApiBaseUrl } from "@/lib/api";
 import { calcGSTPreview } from "@/services/eventService";
@@ -21,6 +21,7 @@ import {
   AdminOperationsPanel,
   AdminSubmissionsPanel,
 } from "@/components/admin/AdminDynamicPanels";
+import { AdminAccountsPanel } from "@/components/admin/AdminAccountsPanel";
 import {
   Award,
   BarChart3,
@@ -39,6 +40,7 @@ import {
   ShieldCheck,
   Trash2,
   Unlock,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -127,7 +129,7 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [tab, setTab] = useState<
-    "overview" | "registrations" | "payments" | "pricing" | "challenges" | "submissions" | "inquiries" | "operations" | "config"
+    "overview" | "registrations" | "payments" | "pricing" | "challenges" | "submissions" | "inquiries" | "operations" | "accounts" | "config"
   >("overview");
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [regs, setRegs] = useState<RegSummary[]>([]);
@@ -171,7 +173,9 @@ export default function AdminDashboardPage() {
   const [deadlineSendEmail, setDeadlineSendEmail] = useState(true);
   const [reconcileOrder, setReconcileOrder] = useState<string | null>(null);
   const [reconcileForm, setReconcileForm] = useState({ status: "SUCCESS", transaction_id: "", evidence_note: "" });
+  const [reconcileErrors, setReconcileErrors] = useState<{ transaction_id?: string; evidence_note?: string; api?: string }>({});
   const [configMsg, setConfigMsg] = useState<string | null>(null);
+  const [configErrors, setConfigErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     apiFetch<{ admin: AdminUser }>("/admin/auth/me", { isAdmin: true })
@@ -192,11 +196,11 @@ export default function AdminDashboardPage() {
       .catch(() => router.replace("/admin/login"));
   }, [router]);
 
-  // Live background sync so Admin sees new registrations, payments, and submissions without manual refresh.
+  // Live background sync (30s interval + 5s-debounced focus/visibility refresh)
+  const lastAdminSyncRef = useRef<number>(0);
   useEffect(() => {
     if (!admin) return;
-    const refreshLive = () => {
-      if (document.visibilityState !== "visible") return;
+    const syncAll = () => {
       loadOverview();
       loadRegistrations();
       loadSubmissions();
@@ -205,7 +209,19 @@ export default function AdminDashboardPage() {
         loadPayments();
       }
     };
-    const timer = setInterval(refreshLive, 15000);
+    const refreshLive = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastAdminSyncRef.current < 5000) return;
+      lastAdminSyncRef.current = now;
+      syncAll();
+    };
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        lastAdminSyncRef.current = Date.now();
+        syncAll();
+      }
+    }, 30000);
     window.addEventListener("focus", refreshLive);
     document.addEventListener("visibilitychange", refreshLive);
     return () => {
@@ -294,22 +310,78 @@ export default function AdminDashboardPage() {
   const handleReconcile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reconcileOrder) return;
-    await apiFetch(`/admin/payments/${reconcileOrder}/reconcile`, {
-      method: "POST",
-      isAdmin: true,
-      body: JSON.stringify(reconcileForm),
-    });
-    setReconcileOrder(null);
-    setReconcileForm({ status: "SUCCESS", transaction_id: "", evidence_note: "" });
-    loadPayments();
-    loadOverview();
-    loadRegistrations();
+    const errs: { transaction_id?: string; evidence_note?: string } = {};
+    if (reconcileForm.transaction_id.trim().length < 3) {
+      errs.transaction_id = "Transaction / Bank reference must be at least 3 characters.";
+    }
+    if (reconcileForm.evidence_note.trim().length < 5) {
+      errs.evidence_note = "Audit evidence note must be at least 5 characters.";
+    }
+    if (Object.keys(errs).length > 0) {
+      setReconcileErrors(errs);
+      return;
+    }
+    setReconcileErrors({});
+    try {
+      await apiFetch(`/admin/payments/${reconcileOrder}/reconcile`, {
+        method: "POST",
+        isAdmin: true,
+        body: JSON.stringify(reconcileForm),
+      });
+      setReconcileOrder(null);
+      setReconcileForm({ status: "SUCCESS", transaction_id: "", evidence_note: "" });
+      loadPayments();
+      loadOverview();
+      loadRegistrations();
+    } catch (err) {
+      setReconcileErrors({ api: (err as Error).message || "Reconciliation failed." });
+    }
+  };
+
+  const validateEventConfig = () => {
+    if (!eventCfg) return false;
+    const errs: Record<string, string> = {};
+    if ((eventCfg.name || "").trim().length < 3 || (eventCfg.name || "").trim().length > 150) {
+      errs.name = "Event name must be 3–150 characters.";
+    }
+    if ((eventCfg.tagline || "").trim().length < 3 || (eventCfg.tagline || "").trim().length > 200) {
+      errs.tagline = "Tagline must be 3–200 characters.";
+    }
+    if (Number(eventCfg.prize_pool_total_inr) < 0) {
+      errs.prize_pool_total_inr = "Prize pool cannot be negative.";
+    }
+    if (eventCfg.registration_capacity !== null && eventCfg.registration_capacity !== undefined && Number(eventCfg.registration_capacity) <= 0) {
+      errs.registration_capacity = "Capacity must be at least 1 (or leave blank for unlimited).";
+    }
+    const isoFields: Array<[keyof EventConfig, string]> = [
+      ["event_start_date", "Event Start Date"],
+      ["registration_deadline", "Registration Deadline"],
+      ["finale_date", "Finale Date"],
+    ];
+    for (const [k, label] of isoFields) {
+      const val = String(eventCfg[k] || "").trim();
+      if (val && Number.isNaN(Date.parse(val))) {
+        errs[k] = `${label} must be a valid ISO date (e.g. 2026-12-15T10:00:00Z).`;
+      }
+    }
+    if (eventCfg.contact_email && eventCfg.contact_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(eventCfg.contact_email.trim())) {
+      errs.contact_email = "Enter a valid contact email address.";
+    }
+    if (eventCfg.contact_phone && eventCfg.contact_phone.trim() && (eventCfg.contact_phone.trim().length < 7 || eventCfg.contact_phone.trim().length > 30)) {
+      errs.contact_phone = "Contact phone must be 7–30 characters.";
+    }
+    setConfigErrors(errs);
+    return Object.keys(errs).length === 0;
   };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!eventCfg) return;
     setConfigMsg(null);
+    if (!validateEventConfig()) {
+      setConfigMsg("Please fix the highlighted configuration fields.");
+      return;
+    }
     try {
       const res = await apiFetch<{ event: EventConfig }>("/admin/event-config", {
         method: "PUT",
@@ -584,6 +656,7 @@ export default function AdminDashboardPage() {
               { id: "submissions", label: "Submissions", icon: Award, show: true },
               { id: "inquiries", label: "Inquiries", icon: MessageSquare, show: true },
               { id: "operations", label: "Notifications & Logs", icon: Mail, show: true },
+              { id: "accounts", label: "Users & Admins", icon: Users, show: admin.role === "super_admin" },
               { id: "config", label: "Event Config", icon: Settings, show: canConfig },
             ]
               .filter((t) => t.show)
@@ -1214,40 +1287,60 @@ export default function AdminDashboardPage() {
             </div>
 
             {reconcileOrder && (
-              <form onSubmit={handleReconcile} className="glass-panel rounded-2xl p-6 space-y-4">
+              <form onSubmit={handleReconcile} noValidate className="glass-panel rounded-2xl p-6 space-y-4">
                 <h3 className="text-base font-bold text-white">
                   Manual Payment Reconciliation ({reconcileOrder})
                 </h3>
                 <div className="grid gap-4 sm:grid-cols-3 text-xs">
-                  <select
-                    value={reconcileForm.status}
-                    onChange={(e) => setReconcileForm({ ...reconcileForm, status: e.target.value })}
-                    className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-                  >
-                    <option value="SUCCESS">SUCCESS</option>
-                    <option value="FAILED">FAILED</option>
-                    <option value="CANCELLED">CANCELLED</option>
-                  </select>
-                  <input
-                    required
-                    placeholder="Verified Bank/Gateway Tx Ref"
-                    value={reconcileForm.transaction_id}
-                    onChange={(e) => setReconcileForm({ ...reconcileForm, transaction_id: e.target.value })}
-                    className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-                  />
-                  <input
-                    required
-                    placeholder="Audit Evidence Note (required)"
-                    value={reconcileForm.evidence_note}
-                    onChange={(e) => setReconcileForm({ ...reconcileForm, evidence_note: e.target.value })}
-                    className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-                  />
+                  <div>
+                    <label className="mb-1 block text-[#AAB4C8]">Final Status *</label>
+                    <select
+                      value={reconcileForm.status}
+                      onChange={(e) => setReconcileForm({ ...reconcileForm, status: e.target.value })}
+                      className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                    >
+                      <option value="SUCCESS">SUCCESS</option>
+                      <option value="FAILED">FAILED</option>
+                      <option value="CANCELLED">CANCELLED</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[#AAB4C8]">Bank / Gateway Tx Ref * (min 3 chars)</label>
+                    <input
+                      required
+                      minLength={3}
+                      placeholder="e.g. pay_Px92kL01 / UTR123456"
+                      value={reconcileForm.transaction_id}
+                      onChange={(e) => {
+                        setReconcileForm({ ...reconcileForm, transaction_id: e.target.value });
+                        if (reconcileErrors.transaction_id) setReconcileErrors({ ...reconcileErrors, transaction_id: undefined });
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-white ${reconcileErrors.transaction_id ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                    />
+                    {reconcileErrors.transaction_id && <p className="mt-1 text-[11px] text-rose-400">{reconcileErrors.transaction_id}</p>}
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[#AAB4C8]">Audit Evidence Note * (min 5 chars)</label>
+                    <input
+                      required
+                      minLength={5}
+                      placeholder="e.g. Verified in Razorpay dashboard settlement batch #14"
+                      value={reconcileForm.evidence_note}
+                      onChange={(e) => {
+                        setReconcileForm({ ...reconcileForm, evidence_note: e.target.value });
+                        if (reconcileErrors.evidence_note) setReconcileErrors({ ...reconcileErrors, evidence_note: undefined });
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-white ${reconcileErrors.evidence_note ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                    />
+                    {reconcileErrors.evidence_note && <p className="mt-1 text-[11px] text-rose-400">{reconcileErrors.evidence_note}</p>}
+                  </div>
                 </div>
+                {reconcileErrors.api && <p className="text-xs text-rose-400">{reconcileErrors.api}</p>}
                 <div className="flex gap-3">
                   <button type="submit" className="rounded-xl bg-[#00D4FF] px-5 py-2 text-xs font-bold text-[#080D1B]">
                     Confirm Audit-Logged Reconciliation
                   </button>
-                  <button type="button" onClick={() => setReconcileOrder(null)} className="text-xs text-[#AAB4C8]">
+                  <button type="button" onClick={() => { setReconcileOrder(null); setReconcileErrors({}); }} className="text-xs text-[#AAB4C8]">
                     Cancel
                   </button>
                 </div>
@@ -1292,6 +1385,17 @@ export default function AdminDashboardPage() {
             auditLogs={auditLogs}
             canSend={canConfig}
             onRefresh={loadOperations}
+          />
+        )}
+
+        {/* USERS & ADMINS TAB (Super Admin only) */}
+        {tab === "accounts" && admin.role === "super_admin" && (
+          <AdminAccountsPanel
+            onMutated={() => {
+              loadOverview();
+              loadRegistrations();
+              loadOperations();
+            }}
           />
         )}
 
@@ -1663,57 +1767,84 @@ export default function AdminDashboardPage() {
 
         {/* EVENT CONFIG TAB */}
         {tab === "config" && canConfig && eventCfg && (
-          <form onSubmit={handleSaveConfig} className="glass-panel rounded-2xl p-6 space-y-6">
+          <form onSubmit={handleSaveConfig} noValidate className="glass-panel rounded-2xl p-6 space-y-6">
             <h2 className="text-lg font-bold text-white">Event Configuration</h2>
             <div className="grid gap-4 sm:grid-cols-2 text-xs">
               <div>
-                <label className="text-[#AAB4C8]">Event Name</label>
+                <label className="text-[#AAB4C8]">Event Name * (3-150 chars)</label>
                 <input
                   type="text"
+                  required
+                  minLength={3}
+                  maxLength={150}
+                  placeholder="All-India Innovation Code Challenge"
                   value={eventCfg.name}
-                  onChange={(e) => setEventCfg({ ...eventCfg, name: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, name: e.target.value });
+                    if (configErrors.name) setConfigErrors({ ...configErrors, name: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.name && <p className="mt-1 text-[11px] text-rose-400">{configErrors.name}</p>}
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Tagline</label>
+                <label className="text-[#AAB4C8]">Tagline * (3-200 chars)</label>
                 <input
                   type="text"
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  placeholder="Build for India's real-world societal challenges"
                   value={eventCfg.tagline}
-                  onChange={(e) => setEventCfg({ ...eventCfg, tagline: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, tagline: e.target.value });
+                    if (configErrors.tagline) setConfigErrors({ ...configErrors, tagline: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.tagline ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.tagline && <p className="mt-1 text-[11px] text-rose-400">{configErrors.tagline}</p>}
               </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3 text-xs">
               <div>
-                <label className="text-[#AAB4C8]">Total Prize Pool (INR)</label>
+                <label className="text-[#AAB4C8]">Total Prize Pool (INR, &ge; 0)</label>
                 <input
                   type="number"
+                  min={0}
                   value={eventCfg.prize_pool_total_inr}
-                  onChange={(e) => setEventCfg({ ...eventCfg, prize_pool_total_inr: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, prize_pool_total_inr: Number(e.target.value) });
+                    if (configErrors.prize_pool_total_inr) setConfigErrors({ ...configErrors, prize_pool_total_inr: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.prize_pool_total_inr ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.prize_pool_total_inr && <p className="mt-1 text-[11px] text-rose-400">{configErrors.prize_pool_total_inr}</p>}
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Registration Capacity (blank = unlimited)</label>
+                <label className="text-[#AAB4C8]">Registration Capacity (&ge; 1, blank = unlimited)</label>
                 <input
                   type="number"
+                  min={1}
+                  placeholder="Unlimited"
                   value={eventCfg.registration_capacity ?? ""}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setEventCfg({
                       ...eventCfg,
                       registration_capacity: e.target.value ? Number(e.target.value) : null,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                    });
+                    if (configErrors.registration_capacity) setConfigErrors({ ...configErrors, registration_capacity: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.registration_capacity ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.registration_capacity && <p className="mt-1 text-[11px] text-rose-400">{configErrors.registration_capacity}</p>}
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Finale Venue</label>
+                <label className="text-[#AAB4C8]">Finale Venue (max 200 chars)</label>
                 <input
                   type="text"
+                  maxLength={200}
+                  placeholder="e.g. Bengaluru Innovation Hub / Hybrid"
                   value={eventCfg.finale_venue || ""}
                   onChange={(e) => setEventCfg({ ...eventCfg, finale_venue: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
@@ -1725,9 +1856,13 @@ export default function AdminDashboardPage() {
                   type="text"
                   placeholder="2026-12-15T00:00:00Z"
                   value={eventCfg.event_start_date || ""}
-                  onChange={(e) => setEventCfg({ ...eventCfg, event_start_date: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, event_start_date: e.target.value });
+                    if (configErrors.event_start_date) setConfigErrors({ ...configErrors, event_start_date: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.event_start_date ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.event_start_date && <p className="mt-1 text-[11px] text-rose-400">{configErrors.event_start_date}</p>}
               </div>
               <div>
                 <label className="text-[#AAB4C8]">Registration Deadline (ISO)</label>
@@ -1735,9 +1870,13 @@ export default function AdminDashboardPage() {
                   type="text"
                   placeholder="2026-12-10T23:59:59Z"
                   value={eventCfg.registration_deadline || ""}
-                  onChange={(e) => setEventCfg({ ...eventCfg, registration_deadline: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, registration_deadline: e.target.value });
+                    if (configErrors.registration_deadline) setConfigErrors({ ...configErrors, registration_deadline: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.registration_deadline ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.registration_deadline && <p className="mt-1 text-[11px] text-rose-400">{configErrors.registration_deadline}</p>}
               </div>
               <div>
                 <label className="text-[#AAB4C8]">Finale Date (ISO)</label>
@@ -1745,27 +1884,41 @@ export default function AdminDashboardPage() {
                   type="text"
                   placeholder="2027-01-15T10:00:00Z"
                   value={eventCfg.finale_date || ""}
-                  onChange={(e) => setEventCfg({ ...eventCfg, finale_date: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, finale_date: e.target.value });
+                    if (configErrors.finale_date) setConfigErrors({ ...configErrors, finale_date: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.finale_date ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.finale_date && <p className="mt-1 text-[11px] text-rose-400">{configErrors.finale_date}</p>}
               </div>
               <div>
                 <label className="text-[#AAB4C8]">Official Contact Email</label>
                 <input
                   type="email"
+                  placeholder="support@pmrgsolution.com"
                   value={eventCfg.contact_email || ""}
-                  onChange={(e) => setEventCfg({ ...eventCfg, contact_email: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, contact_email: e.target.value });
+                    if (configErrors.contact_email) setConfigErrors({ ...configErrors, contact_email: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.contact_email ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.contact_email && <p className="mt-1 text-[11px] text-rose-400">{configErrors.contact_email}</p>}
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Official Contact Phone</label>
+                <label className="text-[#AAB4C8]">Official Contact Phone (7-30 chars)</label>
                 <input
                   type="text"
+                  placeholder="+91 98765 43210"
                   value={eventCfg.contact_phone || ""}
-                  onChange={(e) => setEventCfg({ ...eventCfg, contact_phone: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setEventCfg({ ...eventCfg, contact_phone: e.target.value });
+                    if (configErrors.contact_phone) setConfigErrors({ ...configErrors, contact_phone: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${configErrors.contact_phone ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {configErrors.contact_phone && <p className="mt-1 text-[11px] text-rose-400">{configErrors.contact_phone}</p>}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>

@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useAuth } from "@/hooks/useAuth";
-import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { apiFetch, downloadProtectedFile } from "@/lib/api";
+import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { OtpAuthInline } from "@/features/registration/OtpAuthInline";
 import { DashboardSubmissionsPanel } from "@/components/dashboard/DashboardSubmissionsPanel";
+import { DashboardAccountSecurityPanel } from "@/components/dashboard/DashboardAccountSecurityPanel";
 import { FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
 import { EventConfig, PaymentRecord, Registration } from "@/types";
 import {
@@ -46,6 +48,8 @@ export default function ParticipantDashboardPage() {
   const { user, isLoading, refetchUser, logout } = useAuth();
   const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [selectedRegId, setSelectedRegId] = useState<string>("");
+  const [showAccountPanel, setShowAccountPanel] = useState(false);
   const [loadingRegs, setLoadingRegs] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -57,6 +61,9 @@ export default function ParticipantDashboardPage() {
   const [checkoutOrder, setCheckoutOrder] = useState<PaymentRecord | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const lastDashSyncRef = useRef<number>(0);
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 30000);
@@ -86,17 +93,39 @@ export default function ParticipantDashboardPage() {
   useEffect(() => {
     loadRegistrations(false);
     if (!user) return;
+
+    // Handle gateway redirect return URL (?order_id=...)
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const returnOrderId = params.get("order_id");
+      if (returnOrderId) {
+        apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+          method: "POST",
+          headers: { "Idempotency-Key": `ret_${returnOrderId}_${Date.now()}` },
+          body: JSON.stringify({ order_id: returnOrderId }),
+        })
+          .then((ver) => {
+            setRegistrations((prev) => prev.map((r) => (r.id === ver.registration.id ? ver.registration : r)));
+            window.history.replaceState({}, "", "/dashboard");
+          })
+          .catch(() => {});
+      }
+    }
+
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
+        lastDashSyncRef.current = Date.now();
         loadRegistrations(true);
         fetchCurrentEvent().then((d) => setEvent(d.event));
       }
-    }, 15000);
+    }, 30000);
     const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") {
-        loadRegistrations(true);
-        fetchCurrentEvent().then((d) => setEvent(d.event));
-      }
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastDashSyncRef.current < 5000) return;
+      lastDashSyncRef.current = now;
+      loadRegistrations(true);
+      fetchCurrentEvent().then((d) => setEvent(d.event));
     };
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
@@ -107,7 +136,7 @@ export default function ParticipantDashboardPage() {
     };
   }, [user]);
 
-  const primaryReg = registrations[0] || null;
+  const primaryReg = registrations.find((r) => r.id === selectedRegId) || registrations[0] || null;
   const isLeader = Boolean(
     primaryReg && user && primaryReg.team_leader_email.toLowerCase() === user.email.toLowerCase()
   );
@@ -214,7 +243,32 @@ export default function ParticipantDashboardPage() {
                 </h1>
                 <p className="text-xs text-[#AAB4C8]">Signed in as {user.email}</p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {registrations.length > 1 && (
+                  <select
+                    value={primaryReg?.id || ""}
+                    onChange={(e) => setSelectedRegId(e.target.value)}
+                    aria-label="Select Registration"
+                    className="rounded-xl border border-white/15 bg-[#0D152B] px-3 py-2 text-xs font-semibold text-white"
+                  >
+                    {registrations.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.registration_code} — {r.team_name || r.challenge_sector}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAccountPanel((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+                    showAccountPanel
+                      ? "border-[#00D4FF] bg-[#00D4FF]/15 text-[#00D4FF]"
+                      : "border-white/15 text-[#AAB4C8] hover:text-white"
+                  }`}
+                >
+                  <Shield className="h-3.5 w-3.5" /> Account &amp; Security
+                </button>
                 <button
                   type="button"
                   onClick={logout}
@@ -224,6 +278,17 @@ export default function ParticipantDashboardPage() {
                 </button>
               </div>
             </div>
+
+            {showAccountPanel && (
+              <DashboardAccountSecurityPanel
+                user={user}
+                onProfileUpdated={refetchUser}
+                onLoggedOutAll={() => {
+                  setShowAccountPanel(false);
+                  void refetchUser();
+                }}
+              />
+            )}
 
             {loadingRegs ? (
               <div className="glass-panel rounded-2xl p-8 text-sm text-[#AAB4C8]">
@@ -566,14 +631,31 @@ export default function ParticipantDashboardPage() {
                       </span>
                     </p>
                     {primaryReg.registration_status === "CONFIRMED" ? (
-                      <a
-                        href={`${getApiBaseUrl()}/registrations/${primaryReg.id}/pdf`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#00D4FF]/20 border border-[#00D4FF]/40 px-3 py-1.5 text-xs font-bold text-[#00D4FF]"
-                      >
-                        <Download className="h-3.5 w-3.5" /> Download Official Invoice PDF
-                      </a>
+                      <div className="mt-3 space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={pdfBusy}
+                          onClick={async () => {
+                            setPdfBusy(true);
+                            setPdfError(null);
+                            try {
+                              await downloadProtectedFile(
+                                `/registrations/${primaryReg.id}/pdf`,
+                                `PMRG-Invoice-${primaryReg.registration_code}.pdf`
+                              );
+                            } catch (err) {
+                              setPdfError((err as Error).message || "Failed to download invoice PDF.");
+                            } finally {
+                              setPdfBusy(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#00D4FF]/20 border border-[#00D4FF]/40 px-3 py-1.5 text-xs font-bold text-[#00D4FF] disabled:opacity-60"
+                        >
+                          {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                          {pdfBusy ? "Downloading PDF..." : "Download Official Invoice PDF"}
+                        </button>
+                        {pdfError && <p className="text-[11px] text-rose-400">{pdfError}</p>}
+                      </div>
                     ) : primaryReg.payment_unlocked || primaryReg.registration_status === "PAYMENT_ELIGIBLE" ? (
                       <button
                         type="button"
@@ -786,7 +868,46 @@ export default function ParticipantDashboardPage() {
                 <Loader2 className="h-4 w-4 animate-spin text-[#00D4FF]" /> Creating payment order...
               </div>
             ) : checkoutOrder ? (
-              IS_DEV_MODE ? (
+              checkoutOrder.provider === "cashfree" && checkoutOrder.provider_session_id ? (
+                <div className="space-y-3 rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 p-4">
+                  <p className="text-xs font-bold text-white">Pay Securely via Cashfree Gateway</p>
+                  <p className="text-[11px] text-[#AAB4C8]">
+                    Status: <strong className="text-white">{checkoutOrder.payment_status}</strong> • UPI, Cards &amp; NetBanking supported
+                  </p>
+                  <button
+                    type="button"
+                    disabled={checkoutBusy}
+                    onClick={async () => {
+                      setCheckoutBusy(true);
+                      setCheckoutError(null);
+                      try {
+                        const cfRes = await launchCashfreeCheckout(checkoutOrder.provider_session_id!);
+                        if (!cfRes.completed && cfRes.error) {
+                          setCheckoutError(cfRes.error);
+                        }
+                        const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+                          method: "POST",
+                          headers: { "Idempotency-Key": `dash_cf_${checkoutOrder.order_id}_${Date.now()}` },
+                          body: JSON.stringify({ order_id: checkoutOrder.order_id }),
+                        });
+                        setCheckoutOrder(ver.payment);
+                        setRegistrations((prev) => prev.map((r) => (r.id === ver.registration.id ? ver.registration : r)));
+                        if (ver.registration.registration_status === "CONFIRMED") {
+                          setCheckoutOpen(false);
+                        }
+                      } catch (err) {
+                        setCheckoutError((err as Error).message || "Unable to launch Cashfree checkout.");
+                      } finally {
+                        setCheckoutBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    {checkoutBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CreditCard className="h-3.5 w-3.5" />}
+                    {checkoutBusy ? "Verifying Payment..." : "Pay Now via Cashfree"}
+                  </button>
+                </div>
+              ) : IS_DEV_MODE ? (
                 <div className="space-y-3 rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-4">
                   <p className="text-xs font-bold text-white">Test Payment Simulator (Development Mode)</p>
                   <p className="text-[11px] text-[#AAB4C8]">

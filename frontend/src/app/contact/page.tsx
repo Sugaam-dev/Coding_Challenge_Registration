@@ -104,11 +104,12 @@ export default function ContactPage() {
             <h2 className="text-xl font-bold text-white">Send a Message</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-medium text-[#AAB4C8]">Your Name *</label>
+                <label className="block text-xs font-medium text-[#AAB4C8]">Your Name * (2–150 chars)</label>
                 <input
                   required
                   minLength={2}
                   maxLength={150}
+                  placeholder="e.g. Aarav Sharma"
                   value={form.name}
                   onChange={(e) => {
                     setForm({ ...form, name: e.target.value });
@@ -124,6 +125,7 @@ export default function ContactPage() {
                   type="email"
                   required
                   maxLength={254}
+                  placeholder="name@example.com"
                   value={form.email}
                   onChange={(e) => {
                     setForm({ ...form, email: e.target.value });
@@ -135,11 +137,12 @@ export default function ContactPage() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#AAB4C8]">Subject *</label>
+              <label className="block text-xs font-medium text-[#AAB4C8]">Subject * (3–200 chars)</label>
               <input
                 required
                 minLength={3}
                 maxLength={200}
+                placeholder="e.g. Question about Team Registration or Payment"
                 value={form.subject}
                 onChange={(e) => {
                   setForm({ ...form, subject: e.target.value });
@@ -150,12 +153,13 @@ export default function ContactPage() {
               {fieldErrs.subject && <p className="mt-1 text-xs text-rose-400">{fieldErrs.subject}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#AAB4C8]">Message * (min 10 chars)</label>
+              <label className="block text-xs font-medium text-[#AAB4C8]">Message * (10–5000 chars)</label>
               <textarea
                 rows={4}
                 required
                 minLength={10}
                 maxLength={5000}
+                placeholder="Describe your question or issue clearly (at least 10 characters)..."
                 value={form.message}
                 onChange={(e) => {
                   setForm({ ...form, message: e.target.value });
@@ -163,7 +167,10 @@ export default function ContactPage() {
                 }}
                 className={inputCls(fieldErrs.message)}
               />
-              {fieldErrs.message && <p className="mt-1 text-xs text-rose-400">{fieldErrs.message}</p>}
+              <div className="mt-1 flex justify-between text-[11px]">
+                <span className="text-rose-400">{fieldErrs.message || ""}</span>
+                <span className="text-[#7D8AA4]">{form.message.trim().length}/5000 chars (min 10)</span>
+              </div>
             </div>
 
             {status && (

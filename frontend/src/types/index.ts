@@ -243,6 +243,7 @@ export interface PaymentRecord {
   payment_stage?: "INITIAL" | "SELECTION";
   payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";
   provider_reference?: string;
+  provider_session_id?: string;
   failure_reason?: string;
   verified_at?: string;
   created_at: string;

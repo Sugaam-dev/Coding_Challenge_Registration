@@ -20,7 +20,8 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
-import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { apiFetch, downloadProtectedFile } from "@/lib/api";
+import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { useAuth } from "@/hooks/useAuth";
 import {
   FALLBACK_CHALLENGES,
@@ -46,8 +47,8 @@ import { OtpAuthInline } from "./OtpAuthInline";
 import { CATEGORY_LABELS, emptyParticipant, validateParticipant } from "./validation";
 
 const STEP_LABELS = [
-  "Registration Type",
   "Challenge",
+  "Team & Tier",
   "Team Leader",
   "Team Members",
   "Team Info",
@@ -60,7 +61,7 @@ const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
 
 export function RegistrationWizard() {
   const searchParams = useSearchParams();
-  const { user, refetchUser } = useAuth();
+  const { user, isLoading: authLoading, refetchUser } = useAuth();
 
   const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
   const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
@@ -111,8 +112,8 @@ export function RegistrationWizard() {
     () =>
       approvalRequired
         ? [
-            "Registration Type",
             "Challenge",
+            "Team & Tier",
             "Team Leader",
             "Team Members",
             "Team Info",
@@ -170,9 +171,11 @@ export function RegistrationWizard() {
       phone: prev.phone || user.phone || "",
     }));
 
-    // Check existing registration state
+    // Check existing registration state unless user explicitly wants a new attempt (?new=1)
+    const forceNew = searchParams.get("new") === "1";
     apiFetch<{ registrations: Registration[] }>("/registrations/me")
       .then((res) => {
+        if (forceNew) return;
         const list = res.registrations || [];
         const terminalOrReview = list.find((r) =>
           ["CONFIRMED", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_EXPIRED", "REJECTED"].includes(r.registration_status)
@@ -283,17 +286,17 @@ export function RegistrationWizard() {
     setGlobalError(null);
 
     if (step === 1) {
-      trackAnalyticsEvent("registration_started", { registration_type: regType });
+      if (!challengeSlug) {
+        setGlobalError("Please select one challenge track.");
+        return;
+      }
       setStep(2);
       void persistDraft(2);
       return;
     }
 
     if (step === 2) {
-      if (!challengeSlug) {
-        setGlobalError("Please select one challenge track.");
-        return;
-      }
+      trackAnalyticsEvent("registration_started", { registration_type: regType });
       setStep(3);
       void persistDraft(3);
       return;
@@ -356,6 +359,9 @@ export function RegistrationWizard() {
       }
       if (teamInfo.technical_skills.length === 0) {
         errs.technical_skills = "Enter at least one technical skill.";
+      }
+      if ((teamInfo.technical_interests || "").trim().length < 40) {
+        errs.technical_interests = "Describe your solution approach in at least 40 characters.";
       }
       if (Object.keys(errs).length > 0) {
         setFieldErrors({ team: errs });
@@ -501,6 +507,45 @@ export function RegistrationWizard() {
 
   const formatINR = (n: number) => new Intl.NumberFormat("en-IN").format(n);
 
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <div className="glass-panel rounded-2xl p-8 space-y-3">
+          <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#00D4FF]" />
+          <p className="text-sm font-medium text-[#AAB4C8]">Checking your account session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 lg:px-8 space-y-6">
+        <div className="text-center space-y-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300">
+            Free Account Setup • ₹0 Upfront to Apply
+          </span>
+          <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
+            Register for All-India Innovation Code Challenge
+          </h1>
+          <p className="text-sm text-[#AAB4C8]">
+            Create your OTP-verified participant account (or sign in) first. Right after, you will choose your challenge track, team size, and submit your application for review.
+          </p>
+        </div>
+
+        <OtpAuthInline
+          initialEmail={leader.email}
+          title="Step 1: Participant Account Sign Up or Sign In"
+          subtitle="Verify your email via OTP to unlock the Challenge Application & Draft Auto-Save."
+          onVerified={async (verifiedEmail) => {
+            setLeader((prev) => ({ ...prev, email: verifiedEmail }));
+            await refetchUser();
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
       {/* Progress Bar */}
@@ -574,65 +619,13 @@ export function RegistrationWizard() {
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.2 }}
         >
-          {/* STEP 1 — REGISTRATION TYPE */}
+          {/* STEP 1 — SELECT CHALLENGE */}
           {step === 1 && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold sm:text-3xl">Select Registration Type</h1>
-                <p className="mt-1 text-sm text-[#AAB4C8]">
-                  Consolidated fee paid once by the Team Leader. Open to students and working professionals across India.
-                </p>
-              </div>
-              <div className="grid gap-5 md:grid-cols-3">
-                {activeTiers.map((tier) => {
-                  const selected = regType === tier.code;
-                  const gstRate = event.gst_rate_percent ?? 18;
-                  const b = getTierFeeBreakdown(tier, gstRate);
-                  return (
-                    <button
-                      type="button"
-                      key={tier.code}
-                      onClick={() => setRegType(tier.code)}
-                      className={`text-left rounded-2xl p-6 transition ${
-                        selected
-                          ? "card-3d border-2 border-[#00D4FF] bg-[#132044] shadow-xl shadow-[#00D4FF]/15"
-                          : "glass-panel card-3d hover:border-white/30"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-lg font-bold text-white">{tier.label}</span>
-                        <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-[#00D4FF]">
-                          {tier.team_size} {tier.team_size === 1 ? "Participant" : "Participants"}
-                        </span>
-                      </div>
-                      <p className="mt-4 text-3xl font-extrabold text-white">
-                        ₹{formatINR(b.initTotal)}
-                      </p>
-                      {b.initTotal > 0 && b.initGST > 0 && (
-                        <p className="mt-0.5 text-[11px] text-[#AAB4C8]">
-                          Base ₹{formatINR(b.initBase)} + {gstRate}% GST (₹{formatINR(b.initGST)})
-                        </p>
-                      )}
-                      {b.selTotal > 0 && (
-                        <p className="mt-1 text-[11px] font-medium text-[#00D4FF]">
-                          + ₹{formatINR(b.selTotal)} ({b.selGST > 0 ? `incl. ${gstRate}% GST` : "no GST"}) after Round 1 selection
-                        </p>
-                      )}
-                      <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{tier.description}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* STEP 2 — SELECT CHALLENGE */}
-          {step === 2 && (
             <div className="space-y-6">
               <div>
                 <h1 className="text-2xl font-bold sm:text-3xl">Select Your Challenge</h1>
                 <p className="mt-1 text-sm text-[#AAB4C8]">
-                  The entire team participates in the same selected challenge track.
+                  Choose the societal challenge track your team wants to solve.
                 </p>
               </div>
               {categories.length > 0 && (
@@ -713,6 +706,65 @@ export function RegistrationWizard() {
                         </div>
                       )}
                     </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2 — TEAM SIZE & REGISTRATION TIER */}
+          {step === 2 && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold sm:text-3xl">Select Team Size &amp; Participation Tier</h1>
+                <p className="mt-1 text-sm text-[#AAB4C8]">
+                  {approvalRequired
+                    ? "Submit your application free today (₹0 upfront). Tier fees apply only if your team is selected & payment is unlocked."
+                    : "Consolidated fee paid once by the Team Leader. Open to students and working professionals across India."}
+                </p>
+              </div>
+              <div className="grid gap-5 md:grid-cols-3">
+                {activeTiers.map((tier) => {
+                  const selected = regType === tier.code;
+                  const gstRate = event.gst_rate_percent ?? 18;
+                  const b = getTierFeeBreakdown(tier, gstRate);
+                  return (
+                    <button
+                      type="button"
+                      key={tier.code}
+                      onClick={() => setRegType(tier.code)}
+                      className={`text-left rounded-2xl p-6 transition ${
+                        selected
+                          ? "card-3d border-2 border-[#00D4FF] bg-[#132044] shadow-xl shadow-[#00D4FF]/15"
+                          : "glass-panel card-3d hover:border-white/30"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-lg font-bold text-white">{tier.label}</span>
+                        <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-[#00D4FF]">
+                          {tier.team_size} {tier.team_size === 1 ? "Participant" : "Participants"}
+                        </span>
+                      </div>
+                      <p className="mt-4 text-3xl font-extrabold text-white">
+                        ₹{formatINR(b.initTotal)}
+                      </p>
+                      {b.initTotal > 0 && b.initGST > 0 && (
+                        <p className="mt-0.5 text-[11px] text-[#AAB4C8]">
+                          Base ₹{formatINR(b.initBase)} + {gstRate}% GST (₹{formatINR(b.initGST)})
+                        </p>
+                      )}
+                      {b.selTotal > 0 && (
+                        <p className="mt-1 text-[11px] font-medium text-[#00D4FF]">
+                          + ₹{formatINR(b.selTotal)} ({b.selGST > 0 ? `incl. ${gstRate}% GST` : "no GST"}) after Round 1 selection
+                        </p>
+                      )}
+                      {approvalRequired && (
+                        <p className="mt-2 inline-block rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          ₹0 due now • Pay only if shortlisted
+                        </p>
+                      )}
+                      <p className="mt-2 text-xs leading-relaxed text-[#AAB4C8]">{tier.description}</p>
+                    </button>
                   );
                 })}
               </div>
@@ -908,19 +960,30 @@ export function RegistrationWizard() {
                 <div>
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-medium text-[#AAB4C8]">
-                      Initial Solution Approach / Technical Interests (recommended 40+ characters)
+                      Initial Solution Approach / Technical Interests * (min 40 characters)
                     </label>
-                    <span className="text-[11px] text-[#AAB4C8]">
-                      {(teamInfo.technical_interests || "").trim().length} chars
+                    <span className={`text-[11px] ${(teamInfo.technical_interests || "").trim().length >= 40 ? "text-emerald-400" : "text-[#AAB4C8]"}`}>
+                      {(teamInfo.technical_interests || "").trim().length} / 40+ chars
                     </span>
                   </div>
                   <textarea
                     rows={3}
+                    maxLength={2000}
                     value={teamInfo.technical_interests || ""}
-                    onChange={(e) => setTeamInfo({ ...teamInfo, technical_interests: e.target.value })}
-                    placeholder="Briefly describe the architecture or prototype plan your team intends to build for the selected problem..."
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    onChange={(e) => {
+                      setTeamInfo({ ...teamInfo, technical_interests: e.target.value });
+                      if (fieldErrors.team?.technical_interests) {
+                        setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, technical_interests: "" } });
+                      }
+                    }}
+                    placeholder="Briefly describe the architecture or prototype plan your team intends to build for the selected problem (min 40 chars)..."
+                    className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
+                      fieldErrors.team?.technical_interests ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+                    }`}
                   />
+                  {fieldErrors.team?.technical_interests && (
+                    <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.technical_interests}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -932,7 +995,7 @@ export function RegistrationWizard() {
               <div>
                 <h1 className="text-2xl font-bold sm:text-3xl">Review & Confirm</h1>
                 <p className="mt-1 text-sm text-[#AAB4C8]">
-                  Verify all details below before proceeding to checkout.
+                  Verify all details below before submitting.
                 </p>
               </div>
 
@@ -940,9 +1003,14 @@ export function RegistrationWizard() {
                 <div className="glass-panel rounded-2xl p-5 space-y-2 text-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase text-[#00D4FF]">Event & Track</span>
-                    <button onClick={() => setStep(2)} className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white">
-                      <Edit3 className="h-3 w-3" /> Edit
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button type="button" onClick={() => setStep(1)} className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white">
+                        <Edit3 className="h-3 w-3" /> Edit Challenge
+                      </button>
+                      <button type="button" onClick={() => setStep(2)} className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white">
+                        <Edit3 className="h-3 w-3" /> Edit Tier
+                      </button>
+                    </div>
                   </div>
                   <p className="font-bold text-white">{event.name}</p>
                   <p className="text-[#AAB4C8]">
@@ -1220,6 +1288,52 @@ export function RegistrationWizard() {
                       </Link>
                     </div>
                   </div>
+                ) : activePayment.provider === "cashfree" && activePayment.provider_session_id ? (
+                  <div className="mt-6 rounded-2xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 p-5 space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-bold text-white">
+                      <CreditCard className="h-4 w-4 text-[#00D4FF]" />
+                      Pay Securely via Cashfree Gateway
+                    </div>
+                    <p className="text-xs text-[#AAB4C8]">
+                      Supports UPI, Credit/Debit Cards, and NetBanking. Verification happens server-side immediately after completion.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={async () => {
+                        setSubmitting(true);
+                        setGlobalError(null);
+                        try {
+                          const cfRes = await launchCashfreeCheckout(activePayment.provider_session_id!);
+                          if (!cfRes.completed && cfRes.error) {
+                            setGlobalError(cfRes.error);
+                          }
+                          const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+                            method: "POST",
+                            headers: { "Idempotency-Key": `cf_ver_${activePayment.order_id}_${Date.now()}` },
+                            body: JSON.stringify({ order_id: activePayment.order_id }),
+                          });
+                          setActivePayment(ver.payment);
+                          setPendingReg(ver.registration);
+                          if (ver.payment.payment_status === "SUCCESS" && ver.registration.registration_status === "CONFIRMED") {
+                            trackAnalyticsEvent("registration_completed", {
+                              challenge_slug: ver.registration.challenge_slug,
+                              registration_type: ver.registration.registration_type,
+                            });
+                            setStep(8);
+                          }
+                        } catch (err) {
+                          setGlobalError((err as Error).message || "Unable to complete Cashfree checkout.");
+                        } finally {
+                          setSubmitting(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                      {submitting ? "Verifying Payment..." : "Pay Now via Cashfree"}
+                    </button>
+                  </div>
                 ) : IS_DEV_MODE ? (
                   <div className="mt-6 rounded-2xl border border-[#4263FF]/40 bg-[#4263FF]/10 p-5">
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
@@ -1334,14 +1448,27 @@ export function RegistrationWizard() {
                 </div>
 
                 <div className="flex flex-wrap gap-4 pt-2">
-                  <a
-                    href={`${getApiBaseUrl()}/registrations/${pendingReg.id}/pdf`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-sm font-bold text-white"
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={async () => {
+                      setSubmitting(true);
+                      setGlobalError(null);
+                      try {
+                        await downloadProtectedFile(
+                          `/registrations/${pendingReg.id}/pdf`,
+                          `PMRG-Invoice-${pendingReg.registration_code}.pdf`
+                        );
+                      } catch (err) {
+                        setGlobalError((err as Error).message || "Unable to download invoice PDF.");
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-sm font-bold text-white disabled:opacity-60"
                   >
                     <Download className="h-4 w-4" /> Download Official Invoice PDF
-                  </a>
+                  </button>
                   <Link
                     href="/dashboard"
                     className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white hover:bg-white/5"
@@ -1407,6 +1534,11 @@ export function RegistrationWizard() {
                   <p>1. Your team leader and members receive an acknowledgement email with reference <strong className="text-white">{pendingReg.registration_code}</strong>.</p>
                   <p>2. Shortlisted teams receive a Cohort Seat Priority invite via email and Dashboard before payment opens.</p>
                   <p>3. Once your cohort payment window is unlocked, complete checkout in your Dashboard within the deadline to confirm your seat and unlock Round 1 submissions.</p>
+                  {pendingReg.team_size > 1 && (
+                    <p className="text-[#00D4FF]">
+                      Note for Team Members: Members can view status and submit Round 1/2 solutions anytime by signing up with OTP on <strong>Participant Login</strong> using the same registered member email.
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-4 pt-2">

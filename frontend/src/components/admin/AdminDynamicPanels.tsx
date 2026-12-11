@@ -79,9 +79,28 @@ export function AdminChallengesPanel({
     setMsg(null);
   };
 
+  const [catErrors, setCatErrors] = useState<Record<string, string>>({});
+  const [challengeErrors, setChallengeErrors] = useState<Record<string, string>>({});
+
+  const validateCategory = () => {
+    const errs: Record<string, string> = {};
+    if (catForm.name.trim().length < 2 || catForm.name.trim().length > 100) {
+      errs.name = "Category name must be 2–100 characters.";
+    }
+    if (catForm.slug.trim() && !/^[a-z0-9-]+$/.test(catForm.slug.trim())) {
+      errs.slug = "Slug must use lowercase letters, numbers, and hyphens only (e.g. clean-energy).";
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(catForm.accent_color.trim())) {
+      errs.accent_color = "Hex color must be 6 hex digits starting with # (e.g. #00D4FF).";
+    }
+    setCatErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleCreateCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    if (!validateCategory()) return;
     try {
       await apiFetch("/admin/challenge-categories", {
         method: "POST",
@@ -89,6 +108,7 @@ export function AdminChallengesPanel({
         body: JSON.stringify(catForm),
       });
       setCatForm({ name: "", slug: "", accent_color: "#00D4FF" });
+      setCatErrors({});
       setMsg("Category created.");
       onRefreshCategories();
     } catch (err) {
@@ -112,9 +132,37 @@ export function AdminChallengesPanel({
       .map((s) => s.trim())
       .filter(Boolean);
 
+  const validateChallenge = () => {
+    const errs: Record<string, string> = {};
+    if (!/^[a-z0-9-]{2,80}$/.test(form.slug.trim())) {
+      errs.slug = "Slug must be 2–80 chars using lowercase letters, numbers, and hyphens.";
+    }
+    if (form.sector.trim().length < 2 || form.sector.trim().length > 60) {
+      errs.sector = "Sector must be 2–60 characters (e.g. HEALTHCARE).";
+    }
+    if (form.title.trim().length < 3 || form.title.trim().length > 150) {
+      errs.title = "Title must be 3–150 characters.";
+    }
+    if (form.short_summary.trim().length < 10 || form.short_summary.trim().length > 300) {
+      errs.short_summary = "Short summary must be 10–300 characters.";
+    }
+    if (form.problem_statement.trim().length < 20) {
+      errs.problem_statement = "Problem statement must be at least 20 characters.";
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(form.accent_color.trim())) {
+      errs.accent_color = "Color must be #RRGGBB (e.g. #00D4FF).";
+    }
+    if (Number(form.sort_order) < 1) {
+      errs.sort_order = "Order must be 1 or greater.";
+    }
+    setChallengeErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    if (!validateChallenge()) return;
     const payload = {
       category_id: form.category_id || null,
       slug: form.slug,
@@ -219,35 +267,54 @@ export function AdminChallengesPanel({
           ))}
         </div>
         {canEdit && (
-          <form onSubmit={handleCreateCategory} className="flex flex-wrap gap-2">
-            <input
-              required
-              placeholder="Category Name (e.g. Clean Energy)"
-              value={catForm.name}
-              onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
-              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
-            />
-            <input
-              placeholder="Slug (optional)"
-              value={catForm.slug}
-              onChange={(e) => setCatForm({ ...catForm, slug: e.target.value })}
-              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
-            />
-            <input
-              placeholder="#00D4FF"
-              value={catForm.accent_color}
-              onChange={(e) => setCatForm({ ...catForm, accent_color: e.target.value })}
-              className="w-24 rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
-            />
-            <button type="submit" className="rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-[#00D4FF]">
-              + Add Category
-            </button>
+          <form onSubmit={handleCreateCategory} noValidate className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <input
+                required
+                minLength={2}
+                maxLength={100}
+                placeholder="Category Name * (2-100 chars, e.g. Clean Energy)"
+                value={catForm.name}
+                onChange={(e) => {
+                  setCatForm({ ...catForm, name: e.target.value });
+                  if (catErrors.name) setCatErrors({ ...catErrors, name: "" });
+                }}
+                className={`rounded-xl border px-3 py-1.5 text-white ${catErrors.name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+              />
+              <input
+                placeholder="Slug (optional, lowercase a-z0-9-)"
+                value={catForm.slug}
+                onChange={(e) => {
+                  setCatForm({ ...catForm, slug: e.target.value });
+                  if (catErrors.slug) setCatErrors({ ...catErrors, slug: "" });
+                }}
+                className={`rounded-xl border px-3 py-1.5 text-white ${catErrors.slug ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+              />
+              <input
+                placeholder="#00D4FF"
+                maxLength={7}
+                value={catForm.accent_color}
+                onChange={(e) => {
+                  setCatForm({ ...catForm, accent_color: e.target.value });
+                  if (catErrors.accent_color) setCatErrors({ ...catErrors, accent_color: "" });
+                }}
+                className={`w-24 rounded-xl border px-3 py-1.5 text-white ${catErrors.accent_color ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+              />
+              <button type="submit" className="rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-[#00D4FF]">
+                + Add Category
+              </button>
+            </div>
+            {(catErrors.name || catErrors.slug || catErrors.accent_color) && (
+              <p className="text-[11px] text-rose-400">
+                {catErrors.name || catErrors.slug || catErrors.accent_color}
+              </p>
+            )}
           </form>
         )}
       </div>
 
       {(creating || editingSlug) && canEdit && (
-        <form onSubmit={handleSubmit} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} noValidate className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
           <h3 className="text-sm font-bold text-white">
             {creating ? "Create New Challenge" : `Edit Challenge: ${editingSlug}`}
           </h3>
@@ -277,15 +344,19 @@ export function AdminChallengesPanel({
           )}
           <div className="grid gap-3 sm:grid-cols-4">
             <div>
-              <label className="text-[#AAB4C8]">Slug *</label>
+              <label className="text-[#AAB4C8]">Slug * (lowercase & hyphens)</label>
               <input
                 required
                 disabled={!creating}
                 value={form.slug}
-                onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, slug: e.target.value });
+                  if (challengeErrors.slug) setChallengeErrors({ ...challengeErrors, slug: "" });
+                }}
                 placeholder="e.g. clean-energy"
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white disabled:opacity-60"
+                className={`mt-1 w-full rounded-xl border px-3 py-2 text-white disabled:opacity-60 ${challengeErrors.slug ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
+              {challengeErrors.slug && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.slug}</p>}
             </div>
             <div>
               <label className="text-[#AAB4C8]">Code</label>
@@ -297,61 +368,90 @@ export function AdminChallengesPanel({
               />
             </div>
             <div>
-              <label className="text-[#AAB4C8]">Sector *</label>
+              <label className="text-[#AAB4C8]">Sector * (2-60 chars)</label>
               <input
                 required
                 value={form.sector}
-                onChange={(e) => setForm({ ...form, sector: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, sector: e.target.value });
+                  if (challengeErrors.sector) setChallengeErrors({ ...challengeErrors, sector: "" });
+                }}
                 placeholder="ENERGY"
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${challengeErrors.sector ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
+              {challengeErrors.sector && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.sector}</p>}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[#AAB4C8]">Order</label>
+                <label className="text-[#AAB4C8]">Order (&ge; 1)</label>
                 <input
                   type="number"
+                  min={1}
                   value={form.sort_order}
-                  onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setForm({ ...form, sort_order: Number(e.target.value) });
+                    if (challengeErrors.sort_order) setChallengeErrors({ ...challengeErrors, sort_order: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${challengeErrors.sort_order ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {challengeErrors.sort_order && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.sort_order}</p>}
               </div>
               <div>
-                <label className="text-[#AAB4C8]">Color</label>
+                <label className="text-[#AAB4C8]">Color (#RRGGBB)</label>
                 <input
                   type="text"
+                  maxLength={7}
+                  placeholder="#00D4FF"
                   value={form.accent_color}
-                  onChange={(e) => setForm({ ...form, accent_color: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                  onChange={(e) => {
+                    setForm({ ...form, accent_color: e.target.value });
+                    if (challengeErrors.accent_color) setChallengeErrors({ ...challengeErrors, accent_color: "" });
+                  }}
+                  className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${challengeErrors.accent_color ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
+                {challengeErrors.accent_color && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.accent_color}</p>}
               </div>
             </div>
           </div>
 
           <div>
-            <label className="text-[#AAB4C8]">Title *</label>
+            <label className="text-[#AAB4C8]">Title * (3-150 chars)</label>
             <input
               required
+              minLength={3}
+              maxLength={150}
+              placeholder="e.g. AI-Assisted Ward Water Tanker Dispatch System"
               value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              onChange={(e) => {
+                setForm({ ...form, title: e.target.value });
+                if (challengeErrors.title) setChallengeErrors({ ...challengeErrors, title: "" });
+              }}
+              className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${challengeErrors.title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
             />
+            {challengeErrors.title && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.title}</p>}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-[#AAB4C8]">Short Summary</label>
+              <label className="text-[#AAB4C8]">Short Summary * (10-300 chars)</label>
               <textarea
                 rows={2}
+                maxLength={300}
+                placeholder="Concise 1-2 sentence overview shown on challenge cards (10-300 chars)"
                 value={form.short_summary}
-                onChange={(e) => setForm({ ...form, short_summary: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                onChange={(e) => {
+                  setForm({ ...form, short_summary: e.target.value });
+                  if (challengeErrors.short_summary) setChallengeErrors({ ...challengeErrors, short_summary: "" });
+                }}
+                className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${challengeErrors.short_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
+              {challengeErrors.short_summary && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.short_summary}</p>}
             </div>
             <div>
               <label className="text-[#AAB4C8]">Expected Social Impact</label>
               <textarea
                 rows={2}
+                placeholder="Who benefits and what measurable social impact is expected?"
                 value={form.expected_social_impact}
                 onChange={(e) => setForm({ ...form, expected_social_impact: e.target.value })}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
@@ -360,13 +460,18 @@ export function AdminChallengesPanel({
           </div>
 
           <div>
-            <label className="text-[#AAB4C8]">Problem Statement</label>
+            <label className="text-[#AAB4C8]">Problem Statement * (min 20 chars)</label>
             <textarea
               rows={3}
+              placeholder="Detailed problem background, constraints, and real-world context (min 20 chars)..."
               value={form.problem_statement}
-              onChange={(e) => setForm({ ...form, problem_statement: e.target.value })}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+              onChange={(e) => {
+                setForm({ ...form, problem_statement: e.target.value });
+                if (challengeErrors.problem_statement) setChallengeErrors({ ...challengeErrors, problem_statement: "" });
+              }}
+              className={`mt-1 w-full rounded-xl border px-3 py-2 text-white ${challengeErrors.problem_statement ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
             />
+            {challengeErrors.problem_statement && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.problem_statement}</p>}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -482,16 +587,22 @@ interface InquiriesPanelProps {
 export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: InquiriesPanelProps) {
   const [filter, setFilter] = useState<string>("");
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [inqErr, setInqErr] = useState<string | null>(null);
 
   const visible = filter ? inquiries.filter((i) => i.status === filter) : inquiries;
 
   const updateStatus = async (id: string, status: string) => {
-    await apiFetch(`/admin/inquiries/${id}`, {
-      method: "PATCH",
-      isAdmin: true,
-      body: JSON.stringify({ status, admin_notes: notes[id] || "" }),
-    });
-    onRefresh();
+    setInqErr(null);
+    try {
+      await apiFetch(`/admin/inquiries/${id}`, {
+        method: "PATCH",
+        isAdmin: true,
+        body: JSON.stringify({ status, admin_notes: notes[id] || "" }),
+      });
+      onRefresh();
+    } catch (err) {
+      setInqErr((err as Error).message || "Failed to update inquiry status.");
+    }
   };
 
   return (
@@ -512,6 +623,7 @@ export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: Inquiries
           <option value="RESOLVED">RESOLVED</option>
         </select>
       </div>
+      {inqErr && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">{inqErr}</p>}
 
       <div className="space-y-3">
         {visible.length === 0 ? (
@@ -583,10 +695,27 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
     message: "",
   });
   const [msg, setMsg] = useState<string | null>(null);
+  const [notifErrors, setNotifErrors] = useState<Record<string, string>>({});
+
+  const validateSend = () => {
+    const errs: Record<string, string> = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.recipient_email.trim())) {
+      errs.recipient_email = "Enter a valid recipient email address.";
+    }
+    if (form.title.trim().length > 150) {
+      errs.title = "Title cannot exceed 150 characters.";
+    }
+    if (form.message.trim().length < 5 || form.message.trim().length > 2000) {
+      errs.message = "Message body must be 5–2000 characters.";
+    }
+    setNotifErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    if (!validateSend()) return;
     try {
       await apiFetch("/admin/notifications/send", {
         method: "POST",
@@ -595,6 +724,7 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
       });
       setMsg("Notification queued for delivery.");
       setForm({ ...form, recipient_email: "", recipient_name: "", title: "", message: "" });
+      setNotifErrors({});
       onRefresh();
     } catch (err) {
       setMsg((err as Error).message || "Failed to send notification.");
@@ -604,23 +734,30 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
   return (
     <div className="space-y-6">
       {canSend && (
-        <form onSubmit={handleSend} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
+        <form onSubmit={handleSend} noValidate className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
           <div className="flex items-center gap-2">
             <Mail className="h-4 w-4 text-[#00D4FF]" />
             <h2 className="text-base font-bold text-white">Send Notification Email</h2>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <input
-              required
-              type="email"
-              placeholder="Recipient email *"
-              value={form.recipient_email}
-              onChange={(e) => setForm({ ...form, recipient_email: e.target.value })}
-              className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-            />
+            <div>
+              <input
+                required
+                type="email"
+                placeholder="Recipient email *"
+                value={form.recipient_email}
+                onChange={(e) => {
+                  setForm({ ...form, recipient_email: e.target.value });
+                  if (notifErrors.recipient_email) setNotifErrors({ ...notifErrors, recipient_email: "" });
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-white ${notifErrors.recipient_email ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+              />
+              {notifErrors.recipient_email && <p className="mt-1 text-[11px] text-rose-400">{notifErrors.recipient_email}</p>}
+            </div>
             <input
               type="text"
-              placeholder="Recipient name"
+              maxLength={150}
+              placeholder="Recipient name (optional)"
               value={form.recipient_name}
               onChange={(e) => setForm({ ...form, recipient_name: e.target.value })}
               className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
@@ -637,21 +774,39 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
               <option value="finale_invitation">Finale Invitation</option>
             </select>
           </div>
-          <input
-            type="text"
-            placeholder="Announcement / Email Title"
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-          />
-          <textarea
-            rows={3}
-            required
-            placeholder="Message body *"
-            value={form.message}
-            onChange={(e) => setForm({ ...form, message: e.target.value })}
-            className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-          />
+          <div>
+            <input
+              type="text"
+              maxLength={150}
+              placeholder="Announcement / Email Title (optional, max 150 chars)"
+              value={form.title}
+              onChange={(e) => {
+                setForm({ ...form, title: e.target.value });
+                if (notifErrors.title) setNotifErrors({ ...notifErrors, title: "" });
+              }}
+              className={`w-full rounded-xl border px-3 py-2 text-white ${notifErrors.title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+            />
+            {notifErrors.title && <p className="mt-1 text-[11px] text-rose-400">{notifErrors.title}</p>}
+          </div>
+          <div>
+            <textarea
+              rows={3}
+              required
+              minLength={5}
+              maxLength={2000}
+              placeholder="Message body * (5-2000 chars)"
+              value={form.message}
+              onChange={(e) => {
+                setForm({ ...form, message: e.target.value });
+                if (notifErrors.message) setNotifErrors({ ...notifErrors, message: "" });
+              }}
+              className={`w-full rounded-xl border px-3 py-2 text-white ${notifErrors.message ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+            />
+            <div className="mt-1 flex justify-between text-[11px]">
+              <span className="text-rose-400">{notifErrors.message || ""}</span>
+              <span className="text-[#7D8AA4]">{form.message.length}/2000 chars</span>
+            </div>
+          </div>
           {msg && <p className="text-[#00D4FF]">{msg}</p>}
           <button type="submit" className="rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B]">
             Send Email
@@ -709,6 +864,7 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
   const [roundFilter, setRoundFilter] = useState<string>("");
   const [scores, setScores] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [reviewErrs, setReviewErrs] = useState<Record<string, string>>({});
 
   const visible = roundFilter
     ? submissions.filter((s) => String(s.round_number) === roundFilter)
@@ -716,17 +872,29 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
 
   const review = async (id: string, status: string) => {
     const rawScore = scores[id];
+    if (rawScore !== undefined && rawScore.trim() !== "") {
+      const n = Number(rawScore);
+      if (!Number.isInteger(n) || n < 0 || n > 100) {
+        setReviewErrs({ ...reviewErrs, [id]: "Score must be a whole number between 0 and 100." });
+        return;
+      }
+    }
+    setReviewErrs({ ...reviewErrs, [id]: "" });
     const score = rawScore !== undefined && rawScore !== "" ? Number(rawScore) : null;
-    await apiFetch(`/admin/submissions/${id}/review`, {
-      method: "PATCH",
-      isAdmin: true,
-      body: JSON.stringify({
-        review_status: status,
-        score,
-        reviewer_notes: notes[id] || "",
-      }),
-    });
-    onRefresh();
+    try {
+      await apiFetch(`/admin/submissions/${id}/review`, {
+        method: "PATCH",
+        isAdmin: true,
+        body: JSON.stringify({
+          review_status: status,
+          score,
+          reviewer_notes: notes[id] || "",
+        }),
+      });
+      onRefresh();
+    } catch (err) {
+      setReviewErrs({ ...reviewErrs, [id]: (err as Error).message || "Failed to submit review." });
+    }
   };
 
   return (
@@ -796,37 +964,44 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
               </div>
 
               {canReview && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    placeholder="Score (0-100)"
-                    value={scores[sub.id] ?? (sub.score ?? "")}
-                    onChange={(e) => setScores({ ...scores, [sub.id]: e.target.value })}
-                    className="w-28 rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Reviewer notes"
-                    value={notes[sub.id] ?? sub.reviewer_notes ?? ""}
-                    onChange={(e) => setNotes({ ...notes, [sub.id]: e.target.value })}
-                    className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
-                  />
-                  {["SHORTLISTED", "WAITLISTED", "NOT_SELECTED", "FINALIST", "WINNER"].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => review(sub.id, st)}
-                      className={`rounded-lg px-2.5 py-1.5 font-semibold ${
-                        sub.review_status === st
-                          ? "bg-[#00D4FF] text-[#080D1B]"
-                          : "border border-white/15 text-[#AAB4C8] hover:text-white"
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      placeholder="Score (0-100)"
+                      value={scores[sub.id] ?? (sub.score ?? "")}
+                      onChange={(e) => {
+                        setScores({ ...scores, [sub.id]: e.target.value });
+                        if (reviewErrs[sub.id]) setReviewErrs({ ...reviewErrs, [sub.id]: "" });
+                      }}
+                      className={`w-28 rounded-lg border px-2.5 py-1.5 text-white ${reviewErrs[sub.id] ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                    />
+                    <input
+                      type="text"
+                      maxLength={2000}
+                      placeholder="Reviewer feedback notes (optional, max 2000 chars)"
+                      value={notes[sub.id] ?? sub.reviewer_notes ?? ""}
+                      onChange={(e) => setNotes({ ...notes, [sub.id]: e.target.value })}
+                      className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
+                    />
+                    {["SHORTLISTED", "WAITLISTED", "NOT_SELECTED", "FINALIST", "WINNER"].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => review(sub.id, st)}
+                        className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                          sub.review_status === st
+                            ? "bg-[#00D4FF] text-[#080D1B]"
+                            : "border border-white/15 text-[#AAB4C8] hover:text-white"
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                  {reviewErrs[sub.id] && <p className="text-[11px] text-rose-400">{reviewErrs[sub.id]}</p>}
                 </div>
               )}
             </div>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { PaymentRecord, Registration, Submission } from "@/types";
 import { CheckCircle2, CreditCard, Loader2, Lock, Send } from "lucide-react";
 
@@ -125,7 +126,23 @@ export function DashboardSubmissionsPanel({
         headers: { "Idempotency-Key": `sel_${reg.id}_${Date.now()}` },
         body: JSON.stringify({ registration_id: reg.id }),
       });
-      if (IS_DEV_MODE) {
+      if (orderRes.payment.provider === "cashfree" && orderRes.payment.provider_session_id) {
+        const cfRes = await launchCashfreeCheckout(orderRes.payment.provider_session_id);
+        if (!cfRes.completed && cfRes.error) {
+          setMsg(cfRes.error);
+        }
+        const ver = await apiFetch<{ payment: PaymentRecord }>("/payments/verify", {
+          method: "POST",
+          headers: { "Idempotency-Key": `sel_cf_ver_${orderRes.payment.order_id}_${Date.now()}` },
+          body: JSON.stringify({ order_id: orderRes.payment.order_id }),
+        });
+        if (ver.payment.payment_status === "SUCCESS") {
+          setMsg("Selection fee paid! Round 2 submission is now unlocked.");
+          onRefresh();
+        } else {
+          setMsg(`Payment status: ${ver.payment.payment_status}. Please complete payment to unlock Round 2.`);
+        }
+      } else if (IS_DEV_MODE) {
         await apiFetch("/payments/verify", {
           method: "POST",
           headers: { "Idempotency-Key": `sel_ver_${orderRes.payment.order_id}` },
@@ -242,7 +259,10 @@ export function DashboardSubmissionsPanel({
                 }}
                 className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r1_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
-              {subErrs.r1_summary && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_summary}</p>}
+              <div className="mt-1 flex justify-between text-[11px]">
+                <span className="text-rose-400">{subErrs.r1_summary || ""}</span>
+                <span className="text-[#7D8AA4]">{r1.summary.trim().length}/5000 chars (min 20)</span>
+              </div>
             </div>
             <button
               type="submit"
@@ -257,7 +277,7 @@ export function DashboardSubmissionsPanel({
       </form>
 
       {/* ROUND 2 SUBMISSION */}
-      <form onSubmit={(e) => submitRound(2, e)} className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
+      <form onSubmit={(e) => submitRound(2, e)} noValidate className="glass-panel rounded-2xl p-6 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-white">Round 2 — Working Prototype & Demo</h3>
@@ -279,50 +299,85 @@ export function DashboardSubmissionsPanel({
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                required
-                maxLength={200}
-                placeholder="Prototype Title *"
-                value={r2.title}
-                onChange={(e) => setR2({ ...r2, title: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-              <input
-                required
-                type="url"
-                maxLength={500}
-                placeholder="GitHub / GitLab Repository URL (https://...) *"
-                value={r2.repo_url}
-                onChange={(e) => setR2({ ...r2, repo_url: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-              <input
-                required
-                type="url"
-                maxLength={500}
-                placeholder="3-Min Demo Video URL (https://...) *"
-                value={r2.demo_video_url}
-                onChange={(e) => setR2({ ...r2, demo_video_url: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-              <input
-                type="url"
-                maxLength={500}
-                placeholder="Live Deployed URL (optional)"
-                value={r2.live_url}
-                onChange={(e) => setR2({ ...r2, live_url: e.target.value })}
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
+              <div>
+                <input
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  placeholder="Prototype Title * (3-200 chars)"
+                  value={r2.title}
+                  onChange={(e) => {
+                    setR2({ ...r2, title: e.target.value });
+                    if (subErrs.r2_title) setSubErrs({ ...subErrs, r2_title: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_title ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r2_title && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_title}</p>}
+              </div>
+              <div>
+                <input
+                  required
+                  type="url"
+                  maxLength={500}
+                  placeholder="GitHub / GitLab Repository URL (https://...) *"
+                  value={r2.repo_url}
+                  onChange={(e) => {
+                    setR2({ ...r2, repo_url: e.target.value });
+                    if (subErrs.r2_repo_url) setSubErrs({ ...subErrs, r2_repo_url: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_repo_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r2_repo_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_repo_url}</p>}
+              </div>
+              <div>
+                <input
+                  required
+                  type="url"
+                  maxLength={500}
+                  placeholder="3-Min Demo Video URL (https://...) *"
+                  value={r2.demo_video_url}
+                  onChange={(e) => {
+                    setR2({ ...r2, demo_video_url: e.target.value });
+                    if (subErrs.r2_demo_video_url) setSubErrs({ ...subErrs, r2_demo_video_url: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_demo_video_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r2_demo_video_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_demo_video_url}</p>}
+              </div>
+              <div>
+                <input
+                  type="url"
+                  maxLength={500}
+                  placeholder="Live Deployed URL (optional, https://...)"
+                  value={r2.live_url}
+                  onChange={(e) => {
+                    setR2({ ...r2, live_url: e.target.value });
+                    if (subErrs.r2_live_url) setSubErrs({ ...subErrs, r2_live_url: "" });
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_live_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                />
+                {subErrs.r2_live_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r2_live_url}</p>}
+              </div>
             </div>
-            <textarea
-              required
-              rows={3}
-              maxLength={5000}
-              placeholder="Technical Summary *"
-              value={r2.summary}
-              onChange={(e) => setR2({ ...r2, summary: e.target.value })}
-              className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-            />
+            <div>
+              <textarea
+                required
+                minLength={20}
+                rows={3}
+                maxLength={5000}
+                placeholder="Technical Summary * (min 20 chars)"
+                value={r2.summary}
+                onChange={(e) => {
+                  setR2({ ...r2, summary: e.target.value });
+                  if (subErrs.r2_summary) setSubErrs({ ...subErrs, r2_summary: "" });
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-white ${subErrs.r2_summary ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+              />
+              <div className="mt-1 flex justify-between text-[11px]">
+                <span className="text-rose-400">{subErrs.r2_summary || ""}</span>
+                <span className="text-[#7D8AA4]">{r2.summary.trim().length}/5000 chars (min 20)</span>
+              </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <textarea
                 rows={2}

@@ -88,6 +88,28 @@ async function refreshSession(isAdmin: boolean): Promise<boolean> {
   return runner;
 }
 
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = 30000): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") {
+      throw new ApiError(408, "REQUEST_TIMEOUT", "Request timed out. Please try again.");
+    }
+    throw new ApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please check your internet connection and try again.");
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { isAdmin?: boolean; skipRefresh?: boolean } = {}
@@ -108,7 +130,7 @@ export async function apiFetch<T>(
     }
   }
 
-  let res = await fetch(`${API_BASE}${path}`, {
+  let res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...rest,
     method,
     headers,
@@ -119,7 +141,7 @@ export async function apiFetch<T>(
     const freshCsrf = await ensureCSRFToken(true);
     if (freshCsrf) {
       headers["X-CSRF-Token"] = freshCsrf;
-      res = await fetch(`${API_BASE}${path}`, {
+      res = await fetchWithTimeout(`${API_BASE}${path}`, {
         ...rest,
         method,
         headers,
@@ -133,7 +155,7 @@ export async function apiFetch<T>(
     if (refreshed) {
       const csrf = isMutating ? await ensureCSRFToken() : null;
       if (csrf) headers["X-CSRF-Token"] = csrf;
-      res = await fetch(`${API_BASE}${path}`, {
+      res = await fetchWithTimeout(`${API_BASE}${path}`, {
         ...rest,
         method,
         headers,
@@ -144,6 +166,16 @@ export async function apiFetch<T>(
 
   const json = await res.json().catch(() => null);
   if (!res.ok) {
+    if (res.status === 429) {
+      const retryAfter = res.headers.get("Retry-After");
+      const fallbackMsg = retryAfter
+        ? `Too many requests. Please wait ${retryAfter} seconds and try again.`
+        : "Too many requests. Please slow down and try again shortly.";
+      throw new ApiError(429, json?.error?.code || "RATE_LIMITED", json?.error?.message || fallbackMsg, json?.error?.details);
+    }
+    if (res.status === 413) {
+      throw new ApiError(413, json?.error?.code || "PAYLOAD_TOO_LARGE", json?.error?.message || "Submitted data is too large.", json?.error?.details);
+    }
     throw new ApiError(
       res.status,
       json?.error?.code || "REQUEST_FAILED",
@@ -153,6 +185,42 @@ export async function apiFetch<T>(
   }
 
   return json?.data as T;
+}
+
+export async function downloadProtectedFile(path: string, fallbackFilename: string, isAdmin = false): Promise<void> {
+  let res = await fetchWithTimeout(`${API_BASE}${path}`, {
+    method: "GET",
+    credentials: "include",
+  });
+  if (res.status === 401) {
+    const refreshed = await refreshSession(isAdmin);
+    if (refreshed) {
+      res = await fetchWithTimeout(`${API_BASE}${path}`, {
+        method: "GET",
+        credentials: "include",
+      });
+    }
+  }
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw new ApiError(
+      res.status,
+      json?.error?.code || "DOWNLOAD_FAILED",
+      json?.error?.message || `Download failed with status ${res.status}`
+    );
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get("Content-Disposition") || "";
+  const match = disp.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objectUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 export function getApiBaseUrl(): string {

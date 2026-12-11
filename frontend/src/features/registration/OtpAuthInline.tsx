@@ -144,8 +144,10 @@ export function OtpAuthInline({
       errs.full_name = "Full name must be 2 to 150 characters.";
     }
     const phoneDigits = phone.replace(/\D/g, "");
-    if (phone && (phoneDigits.length < 8 || phoneDigits.length > 15)) {
-      errs.phone = "Phone number must contain 8 to 15 digits.";
+    if (!phoneDigits) {
+      errs.phone = "Mobile number is required.";
+    } else if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      errs.phone = "Mobile number must contain 8 to 15 digits.";
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errs.email = "Enter a valid email address.";
@@ -462,16 +464,20 @@ export function OtpAuthInline({
                     className={errInputClass("full_name")}
                   />
                 </div>
-                {fieldErrs.full_name && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.full_name}</p>}
+                {fieldErrs.full_name ? (
+                  <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.full_name}</p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-[#7D8AA4]">2–150 characters (letters, spaces).</p>
+                )}
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Phone Number (optional)</label>
+                <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Mobile Number *</label>
                 <PhoneInput
                   defaultCountry="IN"
                   international
                   countryCallingCodeEditable={false}
                   limitMaxLength
-                  numberInputProps={{ maxLength: 18 }}
+                  numberInputProps={{ maxLength: 18, required: true }}
                   value={phone || undefined}
                   onChange={(val) => {
                     if (val && val.replace(/\D/g, "").length > 15) return;
@@ -481,7 +487,11 @@ export function OtpAuthInline({
                   placeholder="+91 98765 43210"
                   className={`pmrg-phone-input ${fieldErrs.phone ? "!border-rose-500/80" : ""}`}
                 />
-                {fieldErrs.phone && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.phone}</p>}
+                {fieldErrs.phone ? (
+                  <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.phone}</p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-[#7D8AA4]">Required — include country code (e.g. +91 98765 43210).</p>
+                )}
               </div>
             </div>
 
@@ -536,12 +546,12 @@ export function OtpAuthInline({
                 </div>
                 {fieldErrs.password ? (
                   <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.password}</p>
+                ) : password.length > 0 ? (
+                  <p className={`mt-1 flex items-center gap-1 text-[11px] ${password.length >= 8 ? "text-emerald-400" : "text-amber-300"}`}>
+                    <Check className="h-3 w-3" /> {password.length >= 8 ? "Valid length (8+ chars)" : `${8 - password.length} more chars needed`}
+                  </p>
                 ) : (
-                  password.length > 0 && (
-                    <p className={`mt-1 flex items-center gap-1 text-[11px] ${password.length >= 8 ? "text-emerald-400" : "text-amber-300"}`}>
-                      <Check className="h-3 w-3" /> {password.length >= 8 ? "Valid length (8+ chars)" : `${8 - password.length} more chars needed`}
-                    </p>
-                  )
+                  <p className="mt-1 text-[11px] text-[#7D8AA4]">Min 8 characters (letters + numbers recommended).</p>
                 )}
               </div>
               <div>
