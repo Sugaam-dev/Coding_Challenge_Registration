@@ -1,26 +1,22 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
-import { FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
-import { EventConfig } from "@/types";
+import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import { Building2, Loader2, Mail, Phone, Send } from "lucide-react";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function ContactPage() {
   const toast = useToast();
-  const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
+  const { data } = useCurrentEvent();
+  const event = data?.event;
   const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
   const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    fetchCurrentEvent().then((d) => setEvent(d.event));
-  }, []);
 
   const validate = () => {
     const errs: Record<string, string> = {};
@@ -64,10 +60,10 @@ export default function ContactPage() {
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">
-      <Navbar announcement={event.announcement_banner} />
-      <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
+      <Navbar announcement={event?.announcement_banner} />
+      <main className="mx-auto max-w-6xl px-4 py-14 sm:py-16 sm:px-6 lg:px-8 2xl:max-w-7xl min-[2200px]:max-w-[1600px] min-[3200px]:max-w-[1920px]">
         <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00D4FF]">Organiser Desk</span>
-        <h1 className="mt-2 text-4xl font-extrabold tracking-tight">Contact Us</h1>
+        <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Contact Us</h1>
 
         <div className="mt-10 grid gap-8 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-5">
@@ -76,7 +72,7 @@ export default function ContactPage() {
                 <Building2 className="h-5 w-5 text-[#00D4FF]" />
                 <div>
                   <p className="text-xs text-[#AAB4C8]">Organiser</p>
-                  <p className="text-base font-bold text-white">{event.organiser}</p>
+                  <p className="text-base font-bold text-white">{event?.organiser || "Loading..."}</p>
                 </div>
               </div>
               <div className="mt-5 flex items-center gap-3">
@@ -84,7 +80,7 @@ export default function ContactPage() {
                 <div>
                   <p className="text-xs text-[#AAB4C8]">Official Email</p>
                   <p className="text-sm font-medium text-white">
-                    {event.contact_email || "Configurable via Admin Dashboard (not yet published)"}
+                    {event?.contact_email || "Not yet published"}
                   </p>
                 </div>
               </div>
@@ -93,7 +89,7 @@ export default function ContactPage() {
                 <div>
                   <p className="text-xs text-[#AAB4C8]">Phone Number</p>
                   <p className="text-sm font-medium text-white">
-                    {event.contact_phone || "Configurable via Admin Dashboard (not yet published)"}
+                    {event?.contact_phone || "Not yet published"}
                   </p>
                 </div>
               </div>

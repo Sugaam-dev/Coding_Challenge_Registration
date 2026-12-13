@@ -20,16 +20,14 @@ import {
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { TiltCard } from "@/components/ui/TiltCard";
+import { EventErrorState, EventLoadingState } from "@/components/ui/EventFetchState";
+import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import {
-  FALLBACK_CHALLENGES,
-  FALLBACK_EVENT,
-  fetchCurrentEvent,
   getActiveRegistrationTiers,
   getEventTimeline,
   getTierFeeBreakdown,
   trackAnalyticsEvent,
 } from "@/services/eventService";
-import { Challenge, ChallengeCategory, EventConfig } from "@/types";
 
 const IndiaGlobe = dynamic(
   () => import("@/components/three/IndiaGlobe").then((m) => m.IndiaGlobe),
@@ -82,31 +80,15 @@ function CountdownBanner({ targetIso }: { targetIso: string }) {
 }
 
 export function HomeClient() {
-  const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
-  const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
-  const [categories, setCategories] = useState<ChallengeCategory[]>([]);
+  const { data, isLoading, isError, refetch } = useCurrentEvent();
+  const event = data?.event;
+  const challenges = data?.challenges ?? [];
+  const categories = data?.categories ?? [];
   const [selectedCat, setSelectedCat] = useState<string>("all");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   useEffect(() => {
     trackAnalyticsEvent("page_view", { page_path: "/" });
-    const loadEvent = () => {
-      fetchCurrentEvent().then((data) => {
-        setEvent(data.event);
-        setChallenges(data.challenges);
-        setCategories(data.categories || []);
-      });
-    };
-    loadEvent();
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") loadEvent();
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-    return () => {
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
   }, []);
 
   const filteredHomeChallenges =
@@ -118,8 +100,34 @@ export function HomeClient() {
             ch.sector.toLowerCase() === selectedCat.toLowerCase()
         );
   const visibleHomeChallenges = filteredHomeChallenges.slice(0, 6);
+  const timeline = getEventTimeline(event);
+  const tiers = getActiveRegistrationTiers(event);
 
   const formatINR = (n: number) => new Intl.NumberFormat("en-IN").format(n);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#080D1B] text-white">
+        <Navbar />
+        <main className="pt-20">
+          <EventLoadingState />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (isError || !event) {
+    return (
+      <div className="min-h-screen bg-[#080D1B] text-white">
+        <Navbar />
+        <main className="pt-20">
+          <EventErrorState onRetry={() => void refetch()} />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">
@@ -130,7 +138,7 @@ export function HomeClient() {
         <div className="pointer-events-none absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-[#4263FF]/20 blur-[140px]" />
         <div className="pointer-events-none absolute -bottom-24 right-1/4 h-96 w-96 rounded-full bg-[#8B5CF6]/20 blur-[140px]" />
 
-        <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 pt-28 pb-12 sm:gap-10 sm:px-6 sm:pt-32 sm:pb-16 lg:grid-cols-12 lg:px-8 lg:pt-36 lg:pb-20 2xl:max-w-[1440px] 2xl:pt-40 2xl:pb-24 min-[2200px]:max-w-[1680px]">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 pt-28 pb-12 sm:gap-10 sm:px-6 sm:pt-32 sm:pb-16 lg:grid-cols-12 lg:px-8 lg:pt-36 lg:pb-20 2xl:max-w-[1440px] 2xl:pt-40 2xl:pb-24 min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
@@ -174,8 +182,8 @@ export function HomeClient() {
 
             <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                { label: "Scope", value: "All-India" },
-                { label: "Build Journey", value: "30 Days" },
+                { label: "Organiser", value: event.organiser },
+                { label: "Stages", value: `${timeline.length} Rounds` },
                 { label: "Problem Tracks", value: `${challenges.length} Challenges` },
                 {
                   label: event.prize_pool_confirmed ? "Prize Pool" : "Proposed Pool",
@@ -202,7 +210,7 @@ export function HomeClient() {
       </section>
 
       {/* 2. ABOUT THE EVENT */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:py-20 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-6">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00D4FF]">
@@ -256,8 +264,8 @@ export function HomeClient() {
       </section>
 
       {/* 3. CHALLENGE OVERVIEW */}
-      <section className="border-y border-white/10 bg-[#0A1022] py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section className="border-y border-white/10 bg-[#0A1022] py-16 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00D4FF]">
@@ -367,16 +375,16 @@ export function HomeClient() {
       </section>
 
       {/* 4. HOW IT WORKS */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:py-20 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
         <div className="text-center">
           <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00D4FF]">
-            Three-Round Journey
+            {timeline.length}-Stage Journey
           </span>
           <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">How It Works</h2>
         </div>
 
         <div className="mt-12 grid gap-6 md:grid-cols-3">
-          {getEventTimeline(event).map((r, idx) => (
+          {timeline.map((r, idx) => (
             <div key={`${r.stage}-${idx}`} className="glass-panel rounded-2xl p-6">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#00D4FF]">{r.stage}</span>
@@ -398,8 +406,8 @@ export function HomeClient() {
       </section>
 
       {/* 5. PRIZE POOL */}
-      <section className="border-y border-white/10 bg-[#0A1022] py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section className="border-y border-white/10 bg-[#0A1022] py-16 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
           <div className="flex flex-col items-center text-center">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/10 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#C4B5FD]">
               <Award className="h-3.5 w-3.5" />
@@ -430,7 +438,7 @@ export function HomeClient() {
       </section>
 
       {/* 6. WHO CAN PARTICIPATE & 7. WHY PARTICIPATE */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:py-20 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
         <div className="grid gap-10 lg:grid-cols-2">
           <div className="glass-panel rounded-2xl p-7">
             <h2 className="text-2xl font-bold text-white">Who Can Participate</h2>
@@ -478,8 +486,8 @@ export function HomeClient() {
       </section>
 
       {/* 8. REGISTRATION PRICING */}
-      <section className="border-y border-white/10 bg-[#0A1022] py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section className="border-y border-white/10 bg-[#0A1022] py-16 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
           <div className="text-center">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00D4FF]">
               Transparent Team Pricing
@@ -491,7 +499,7 @@ export function HomeClient() {
           </div>
 
           <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {getActiveRegistrationTiers(event).map((tier, idx) => {
+            {tiers.map((tier, idx) => {
               const featured = idx === 1;
               const gstRate = event.gst_rate_percent ?? 18;
               const b = getTierFeeBreakdown(tier, gstRate);
@@ -552,7 +560,7 @@ export function HomeClient() {
       </section>
 
       {/* 9. FAQs */}
-      <section className="mx-auto max-w-4xl px-4 py-20 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-4xl px-4 py-16 sm:py-20 sm:px-6 lg:px-8 2xl:max-w-5xl min-[2200px]:max-w-6xl min-[3200px]:max-w-7xl">
         <div className="text-center">
           <h2 className="text-3xl font-bold tracking-tight">Frequently Asked Questions</h2>
         </div>
@@ -581,8 +589,8 @@ export function HomeClient() {
       </section>
 
       {/* 10. FINAL REGISTRATION CTA */}
-      <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-3xl border border-[#00D4FF]/30 bg-gradient-to-r from-[#132044] via-[#0E162B] to-[#231542] p-10 text-center sm:p-14">
+      <section className="mx-auto max-w-6xl px-4 pb-20 sm:pb-24 sm:px-6 lg:px-8 2xl:max-w-7xl min-[2200px]:max-w-[1600px] min-[3200px]:max-w-[1920px]">
+        <div className="relative overflow-hidden rounded-3xl border border-[#00D4FF]/30 bg-gradient-to-r from-[#132044] via-[#0E162B] to-[#231542] p-6 text-center sm:p-14">
           <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
             Ready to Build Something That Matters?
           </h2>

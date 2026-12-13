@@ -1,9 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, keepAliveSession, markSessionRefreshed } from "@/lib/api";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { User } from "@/types";
 
@@ -30,14 +30,39 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
     queryFn: async () => {
       try {
         const res = await apiFetch<{ user: User }>("/auth/me");
+        markSessionRefreshed(false);
         return res.user;
-      } catch {
-        return null;
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          return null;
+        }
+        throw err;
       }
     },
-    retry: false,
+    retry: (failureCount, err) => {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return false;
+      return failureCount < 2;
+    },
     staleTime: 60 * 1000,
   });
+
+  // Proactively keep authenticated participant sessions warm before the 15m access JWT expires.
+  useEffect(() => {
+    if (!user) return;
+    const ping = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void keepAliveSession(false);
+      }
+    };
+    const interval = window.setInterval(ping, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", ping);
+    window.addEventListener("focus", ping);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", ping);
+      window.removeEventListener("focus", ping);
+    };
+  }, [user]);
 
   const refetchUser = async () => {
     await refetch();

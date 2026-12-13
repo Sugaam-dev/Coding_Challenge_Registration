@@ -38,6 +38,9 @@ export default function AdminLoginPage() {
         skipRefresh: true,
         body: JSON.stringify({ email: email.trim(), password }),
       });
+      try {
+        window.localStorage.setItem("pmrg_admin_session", "1");
+      } catch {}
       toast.success("Signed in to Admin Console.");
       router.push("/admin");
     } catch (err) {

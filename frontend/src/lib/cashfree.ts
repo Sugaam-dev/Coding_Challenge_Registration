@@ -43,10 +43,13 @@ export async function launchCashfreeCheckout(paymentSessionId: string): Promise<
   if (!window.Cashfree) {
     throw new Error("Cashfree Checkout SDK failed to initialize.");
   }
+  const explicitEnv = (process.env.NEXT_PUBLIC_CASHFREE_ENV || "").trim().toLowerCase();
   const mode: "sandbox" | "production" =
-    process.env.NEXT_PUBLIC_CASHFREE_ENV === "production" || process.env.NEXT_PUBLIC_APP_ENV === "production"
-      ? "production"
-      : "sandbox";
+    explicitEnv === "sandbox"
+      ? "sandbox"
+      : explicitEnv === "production" || process.env.NEXT_PUBLIC_APP_ENV === "production"
+        ? "production"
+        : "sandbox";
 
   const cf = window.Cashfree({ mode });
   const result = await cf.checkout({

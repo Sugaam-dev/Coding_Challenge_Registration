@@ -20,7 +20,7 @@ html {
   background-color: var(--bg-navy);
   color: var(--text-primary);
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -29,10 +29,16 @@ body {
   font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
-/* Scale typography & container breathing room gracefully on 2K / 4K displays */
+/* Scale typography & container breathing room gracefully from small mobile to 2K / 4K displays */
+@media (max-width: 380px) {
+  html {
+    font-size: 14.5px;
+  }
+}
+
 @media (min-width: 1920px) {
   html {
     font-size: 17px;
@@ -43,6 +49,25 @@ body {
   html {
     font-size: 19px;
   }
+}
+
+@media (min-width: 3400px) {
+  html {
+    font-size: 21px;
+  }
+}
+
+/* Keep native dropdowns and options readable and clipped cleanly on every browser & screen size */
+select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+select option,
+select optgroup {
+  background-color: #0e162b;
+  color: #ffffff;
 }
 
 .glass-panel {
@@ -176,4 +201,21 @@ select:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 1000px #080d1b inset !important;
   box-shadow: 0 0 0 1000px #080d1b inset !important;
   transition: background-color 999999s ease-in-out 0s;
+}
+
+/* Hide visible scrollbars across the entire platform while keeping wheel/touch scrolling functional */
+html,
+body,
+* {
+  scrollbar-width: none !important; /* Firefox */
+  -ms-overflow-style: none !important; /* IE / Legacy Edge */
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none !important; /* Chrome, Safari, Chromium Edge, Opera */
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
 }

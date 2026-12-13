@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import PhoneInput from "react-phone-number-input";
 import "react-phone-number-input/style.css";
 import { DESIGN_TOKENS } from "@/lib/tokens";
 import { CommaListInput } from "@/components/ui/CommaListInput";
 import { SearchableOtherSelect, SelectOptionMeta } from "@/components/ui/SearchableOtherSelect";
 import { BRANCH_OPTIONS } from "@/data/branches";
+import { DEGREE_OPTIONS } from "@/data/degrees";
 import { Participant, ParticipantCategory } from "@/types";
 import { CATEGORY_LABELS } from "./validation";
 
@@ -35,6 +36,12 @@ export function ParticipantFormFields({
   const update = <K extends keyof Participant>(field: K, val: Participant[K]) => {
     onChange({ ...value, [field]: val });
   };
+
+  const indianStateOptions = useMemo<SelectOptionMeta[]>(
+    () => DESIGN_TOKENS.indianStates.map((st) => ({ value: st, label: st })),
+    []
+  );
+  const roleKey = value.is_team_leader ? "leader" : "member";
 
   const loadInstitutions = useCallback(
     async (query: string): Promise<SelectOptionMeta[]> => {
@@ -104,7 +111,7 @@ export function ParticipantFormFields({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
+        <div className="min-w-0">
           <label className={labelCls}>Mobile Number *</label>
           <PhoneInput
             defaultCountry="IN"
@@ -122,7 +129,7 @@ export function ParticipantFormFields({
           />
           {errMsg("phone")}
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={labelCls}>Participant Category *</label>
           <select
             value={value.participant_category}
@@ -141,7 +148,7 @@ export function ParticipantFormFields({
 
       {/* Location */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <div>
+        <div className="min-w-0">
           <label className={labelCls}>Country *</label>
           <input
             type="text"
@@ -152,21 +159,19 @@ export function ParticipantFormFields({
           />
           {errMsg("country")}
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={labelCls}>State *</label>
           {value.country.toLowerCase() === "india" ? (
-            <select
+            <SearchableOtherSelect
+              instanceId={`state-${roleKey}`}
               value={value.state}
-              onChange={(e) => update("state", e.target.value)}
-              className={inputCls}
-            >
-              <option value="">Select State</option>
-              {DESIGN_TOKENS.indianStates.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
+              onChange={(nextState) => update("state", nextState)}
+              options={indianStateOptions}
+              allowOther={false}
+              isClearable={false}
+              placeholder="Search or select State..."
+              hasError={Boolean(errors.state)}
+            />
           ) : (
             <input
               type="text"
@@ -178,7 +183,7 @@ export function ParticipantFormFields({
           )}
           {errMsg("state")}
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={labelCls}>City *</label>
           <input
             type="text"
@@ -197,7 +202,7 @@ export function ParticipantFormFields({
         <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
           <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">College Student Details</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>College / University Name *</label>
               <SearchableOtherSelect
                 instanceId={`college-student-${value.is_team_leader ? "leader" : "member"}`}
@@ -212,19 +217,22 @@ export function ParticipantFormFields({
               />
               {errMsg("college_name")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Degree / Course *</label>
-              <input
-                type="text"
-                maxLength={120}
+              <SearchableOtherSelect
+                instanceId={`degree-student-${value.is_team_leader ? "leader" : "member"}`}
                 value={value.degree || ""}
-                onChange={(e) => update("degree", e.target.value)}
-                placeholder="e.g. B.Tech / Diploma / MCA"
-                className={inputCls}
+                onChange={(nextDegree) => update("degree", nextDegree)}
+                options={DEGREE_OPTIONS}
+                placeholder="Search degree / course or select Other..."
+                otherOptionLabel="Other (Not listed — write degree manually)"
+                manualPlaceholder="e.g. B.Tech / Diploma / MCA"
+                maxLength={120}
+                hasError={Boolean(errors.degree)}
               />
               {errMsg("degree")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Branch / Department *</label>
               <SearchableOtherSelect
                 instanceId={`branch-student-${value.is_team_leader ? "leader" : "member"}`}
@@ -239,7 +247,7 @@ export function ParticipantFormFields({
               />
               {errMsg("branch")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Current Year of Study *</label>
               <input
                 type="text"
@@ -251,7 +259,7 @@ export function ParticipantFormFields({
               />
               {errMsg("current_year_of_study")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Expected Graduation Year *</label>
               <input
                 type="number"
@@ -264,7 +272,7 @@ export function ParticipantFormFields({
               />
               {errMsg("graduation_year")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>College City *</label>
               <input
                 type="text"
@@ -275,20 +283,17 @@ export function ParticipantFormFields({
               />
               {errMsg("college_city")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>College State *</label>
-              <select
+              <SearchableOtherSelect
+                instanceId={`college-state-${roleKey}`}
                 value={value.college_state || ""}
-                onChange={(e) => update("college_state", e.target.value)}
-                className={inputCls}
-              >
-                <option value="">Select College State</option>
-                {DESIGN_TOKENS.indianStates.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextState) => update("college_state", nextState)}
+                options={indianStateOptions}
+                allowOther={false}
+                placeholder="Search or select College State..."
+                hasError={Boolean(errors.college_state)}
+              />
               {errMsg("college_state")}
             </div>
           </div>
@@ -299,7 +304,7 @@ export function ParticipantFormFields({
         <div className="rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/5 p-4 space-y-4">
           <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">Recent Graduate Details</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>College / University *</label>
               <SearchableOtherSelect
                 instanceId={`college-grad-${value.is_team_leader ? "leader" : "member"}`}
@@ -314,18 +319,22 @@ export function ParticipantFormFields({
               />
               {errMsg("college_name")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Degree *</label>
-              <input
-                type="text"
-                maxLength={120}
+              <SearchableOtherSelect
+                instanceId={`degree-grad-${value.is_team_leader ? "leader" : "member"}`}
                 value={value.degree || ""}
-                onChange={(e) => update("degree", e.target.value)}
-                className={inputCls}
+                onChange={(nextDegree) => update("degree", nextDegree)}
+                options={DEGREE_OPTIONS}
+                placeholder="Search degree or select Other..."
+                otherOptionLabel="Other (Not listed — write degree manually)"
+                manualPlaceholder="e.g. B.Tech / BCA / MCA"
+                maxLength={120}
+                hasError={Boolean(errors.degree)}
               />
               {errMsg("degree")}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Branch *</label>
               <SearchableOtherSelect
                 instanceId={`branch-grad-${value.is_team_leader ? "leader" : "member"}`}

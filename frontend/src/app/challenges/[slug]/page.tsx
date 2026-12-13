@@ -1,37 +1,66 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { LiveDemoSimulator } from "@/components/challenges/LiveDemoSimulator";
+import { EventErrorState, EventLoadingState } from "@/components/ui/EventFetchState";
+import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import {
-  FALLBACK_CHALLENGES,
   fetchChallengeBySlug,
   trackAnalyticsEvent,
 } from "@/services/eventService";
-import { Challenge } from "@/types";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, HeartHandshake } from "lucide-react";
 
 export default function ChallengeDetailPage() {
   const params = useParams<{ slug: string }>();
-  const slug = params?.slug || "medicine";
-  const [challenge, setChallenge] = useState<Challenge | null>(
-    FALLBACK_CHALLENGES.find((c) => c.slug === slug) || null
-  );
+  const slug = params?.slug || "";
+  const { data: evData } = useCurrentEvent();
+  const {
+    data: challenge,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ["challenge", slug],
+    queryFn: () => fetchChallengeBySlug(slug),
+    enabled: Boolean(slug),
+    staleTime: 60 * 1000,
+  });
 
   useEffect(() => {
-    trackAnalyticsEvent("challenge_viewed", { challenge_slug: slug });
-    fetchChallengeBySlug(slug).then((ch) => {
-      if (ch) setChallenge(ch);
-    });
+    if (slug) {
+      trackAnalyticsEvent("challenge_viewed", { challenge_slug: slug });
+    }
   }, [slug]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#080D1B] text-white">
+        <Navbar announcement={evData?.event?.announcement_banner} />
+        <EventLoadingState message="Loading challenge track..." />
+        <Footer />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="min-h-screen bg-[#080D1B] text-white">
+        <Navbar announcement={evData?.event?.announcement_banner} />
+        <EventErrorState message="Unable to load challenge details from the server." onRetry={() => void refetch()} />
+        <Footer />
+      </div>
+    );
+  }
 
   if (!challenge) {
     return (
       <div className="min-h-screen bg-[#080D1B] text-white">
-        <Navbar />
+        <Navbar announcement={evData?.event?.announcement_banner} />
         <div className="mx-auto max-w-3xl px-4 py-24 text-center">
           <h1 className="text-2xl font-bold">Challenge not found</h1>
           <Link href="/challenges" className="mt-4 inline-block text-sm text-[#00D4FF] hover:underline">
@@ -45,8 +74,8 @@ export default function ChallengeDetailPage() {
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">
-      <Navbar />
-      <main className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8">
+      <Navbar announcement={evData?.event?.announcement_banner} />
+      <main className="mx-auto max-w-5xl px-4 py-12 sm:py-14 sm:px-6 lg:px-8 2xl:max-w-6xl min-[2200px]:max-w-7xl min-[3200px]:max-w-[1600px]">
         <Link href="/challenges" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#AAB4C8] hover:text-white">
           <ArrowLeft className="h-3.5 w-3.5" /> All Challenges
         </Link>

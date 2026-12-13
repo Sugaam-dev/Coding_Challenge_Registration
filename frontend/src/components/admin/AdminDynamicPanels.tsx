@@ -656,7 +656,7 @@ export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: Inquiries
                     placeholder="Admin notes (optional)"
                     value={notes[inq.id] ?? inq.admin_notes ?? ""}
                     onChange={(e) => setNotes({ ...notes, [inq.id]: e.target.value })}
-                    className="flex-1 min-w-[200px] rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
+                    className="w-full min-w-0 sm:flex-1 sm:min-w-[200px] rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-white"
                   />
                   {["NEW", "IN_PROGRESS", "RESOLVED"].map((st) => (
                     <button
@@ -997,7 +997,7 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
                       placeholder="Reviewer feedback notes (optional, max 2000 chars)"
                       value={notes[sub.id] ?? sub.reviewer_notes ?? ""}
                       onChange={(e) => setNotes({ ...notes, [sub.id]: e.target.value })}
-                      className="flex-1 min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
+                      className="w-full min-w-0 sm:flex-1 sm:min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
                     />
                     {["SHORTLISTED", "WAITLISTED", "NOT_SELECTED", "FINALIST", "WINNER"].map((st) => (
                       <button

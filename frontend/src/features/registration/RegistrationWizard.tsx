@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -24,17 +24,14 @@ import { ApiError, apiFetch, downloadProtectedFile } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { useAuth } from "@/hooks/useAuth";
+import { useCurrentEvent } from "@/hooks/useCurrentEvent";
+import { EventErrorState, EventLoadingState } from "@/components/ui/EventFetchState";
 import {
-  FALLBACK_CHALLENGES,
-  FALLBACK_EVENT,
-  fetchCurrentEvent,
   getActiveRegistrationTiers,
   getTierFeeBreakdown,
   trackAnalyticsEvent,
 } from "@/services/eventService";
 import {
-  Challenge,
-  ChallengeCategory,
   EventConfig,
   Participant,
   PaymentRecord,
@@ -70,15 +67,21 @@ const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
 export function RegistrationWizard() {
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading, refetchUser } = useAuth();
+  const {
+    data: eventData,
+    isLoading: eventLoading,
+    isError: eventError,
+    refetch: refetchEvent,
+  } = useCurrentEvent();
 
-  const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
-  const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
-  const [categories, setCategories] = useState<ChallengeCategory[]>([]);
+  const event: EventConfig | undefined = eventData?.event;
+  const challenges = eventData?.challenges ?? [];
+  const categories = eventData?.categories ?? [];
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
 
   const [step, setStep] = useState<number>(1);
-  const [regType, setRegType] = useState<RegistrationType>("team_2");
-  const [challengeSlug, setChallengeSlug] = useState<string>("medicine");
+  const [regType, setRegType] = useState<RegistrationType>("");
+  const [challengeSlug, setChallengeSlug] = useState<string>("");
   const [leader, setLeader] = useState<Participant>(() => emptyParticipant(true));
   const [members, setMembers] = useState<Participant[]>(() => [emptyParticipant(false)]);
   const [teamInfo, setTeamInfo] = useState<TeamInfo>({
@@ -113,12 +116,23 @@ export function RegistrationWizard() {
   } | null>(null);
 
   const [pendingReg, setPendingReg] = useState<Registration | null>(null);
+  const [userRegistrations, setUserRegistrations] = useState<Registration[]>([]);
   const [activePayment, setActivePayment] = useState<PaymentRecord | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [expandedChallenge, setExpandedChallenge] = useState<string | null>(null);
+  const prevStepRef = useRef<number>(step);
 
-  const approvalRequired = event.payment_approval_required ?? true;
+  useEffect(() => {
+    if (prevStepRef.current !== step) {
+      prevStepRef.current = step;
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+      }
+    }
+  }, [step]);
+
+  const approvalRequired = event?.payment_approval_required ?? true;
   const stepLabels = useMemo(
     () =>
       approvalRequired
@@ -136,26 +150,46 @@ export function RegistrationWizard() {
     [approvalRequired]
   );
 
-  // Sync URL pre-selections
+  // Sync URL pre-selections and live defaults once event data arrives
   useEffect(() => {
     trackAnalyticsEvent("registration_visit", { page_path: "/register" });
-    fetchCurrentEvent().then((d) => {
-      setEvent(d.event);
-      setChallenges(d.challenges);
-      setCategories(d.categories || []);
-    });
-
     const t = searchParams.get("type");
-    if (t === "solo" || t === "team_2" || t === "team_4") {
-      setRegType(t);
-    }
+    if (t) setRegType(t);
     const ch = searchParams.get("challenge");
-    if (ch) {
-      setChallengeSlug(ch);
-    }
+    if (ch) setChallengeSlug(ch);
   }, [searchParams]);
 
   const activeTiers = useMemo(() => getActiveRegistrationTiers(event), [event]);
+  const maxChallenges = Math.max(1, event?.max_challenges_per_participant ?? 1);
+  const activeUserRegs = useMemo(
+    () =>
+      userRegistrations.filter((r) =>
+        ["DRAFT", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING", "CONFIRMED"].includes(
+          r.registration_status
+        )
+      ),
+    [userRegistrations]
+  );
+  const quotaReached = activeUserRegs.length >= maxChallenges;
+  const selectedChallengeActiveReg = useMemo(
+    () => activeUserRegs.find((r) => r.challenge_slug === challengeSlug) || null,
+    [activeUserRegs, challengeSlug]
+  );
+
+  useEffect(() => {
+    if (challenges.length > 0 && !challenges.some((c) => c.slug === challengeSlug)) {
+      const taken = new Set(activeUserRegs.map((r) => r.challenge_slug));
+      const nextAvailable = challenges.find((c) => !taken.has(c.slug)) || challenges[0];
+      setChallengeSlug(nextAvailable.slug);
+    }
+  }, [challenges, challengeSlug, activeUserRegs]);
+
+  useEffect(() => {
+    if (activeTiers.length > 0 && !activeTiers.some((t) => t.code === regType)) {
+      setRegType(activeTiers[0].code);
+    }
+  }, [activeTiers, regType]);
+
   const selectedTier = useMemo(
     () => activeTiers.find((t) => t.code === regType) || activeTiers[0],
     [activeTiers, regType]
@@ -184,10 +218,55 @@ export function RegistrationWizard() {
 
     // Check existing registration state unless user explicitly wants a new attempt (?new=1)
     const forceNew = searchParams.get("new") === "1";
+    const urlChallenge = searchParams.get("challenge") || "";
     apiFetch<{ registrations: Registration[] }>("/registrations/me")
       .then((res) => {
-        if (forceNew) return;
         const list = res.registrations || [];
+        setUserRegistrations(list);
+        const activeList = list.filter((r) =>
+          ["CONFIRMED", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING"].includes(
+            r.registration_status
+          )
+        );
+        if (!urlChallenge && challenges.length > 0 && activeList.length > 0) {
+          const taken = new Set(activeList.map((r) => r.challenge_slug));
+          const openTrack = challenges.find((c) => !taken.has(c.slug));
+          if (openTrack) {
+            setChallengeSlug(openTrack.slug);
+          }
+        }
+
+        // If user clicked a specific challenge URL that is NOT registered yet and quota remains, keep them in Step 1!
+        if (urlChallenge) {
+          const sameCh = list.find(
+            (r) =>
+              r.challenge_slug === urlChallenge &&
+              ["CONFIRMED", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING", "PAYMENT_EXPIRED", "REJECTED"].includes(
+                r.registration_status
+              )
+          );
+          if (!sameCh || forceNew) return;
+          if (["PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING"].includes(sameCh.registration_status)) {
+            setPendingReg(sameCh);
+            setActivePayment(sameCh.payments?.[0] || null);
+            setStep(7);
+          } else {
+            setPendingReg(sameCh);
+            setActivePayment(sameCh.payments?.[0] || null);
+            setStep(8);
+          }
+          return;
+        }
+
+        if (forceNew) return;
+
+        const maxCap = Math.max(1, event?.max_challenges_per_participant ?? 1);
+        const canEnterMore = activeList.length < maxCap;
+        if (canEnterMore && activeList.length > 0) {
+          // User has remaining challenge quota: let them pick a 2nd challenge on Step 1 instead of locking into Step 8.
+          return;
+        }
+
         const terminalOrReview = list.find((r) =>
           ["CONFIRMED", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_EXPIRED", "REJECTED"].includes(r.registration_status)
         );
@@ -208,23 +287,30 @@ export function RegistrationWizard() {
         }
       })
       .catch(() => {});
+  }, [user, event?.max_challenges_per_participant]);
 
-    // Check active draft for recovery
-    apiFetch<{ draft: { current_step: number; payload: any } | null }>("/registrations/draft")
+  // Load challenge-scoped draft when challenge selection changes on Step 1
+  useEffect(() => {
+    if (!user || !challengeSlug || step !== 1) return;
+    apiFetch<{ draft: { current_step: number; payload: any } | null }>(
+      `/registrations/draft?challenge_slug=${encodeURIComponent(challengeSlug)}`
+    )
       .then((res) => {
         if (res.draft && res.draft.payload && Object.keys(res.draft.payload).length > 0) {
           setResumableDraft(res.draft);
+        } else {
+          setResumableDraft(null);
         }
       })
       .catch(() => {});
-  }, [user]);
+  }, [user, challengeSlug, step]);
 
   const totalFee = useMemo(() => {
-    return selectedTier?.initial_fee_inr ?? selectedTier?.fee_inr ?? event.team2_fee_inr;
-  }, [selectedTier, event.team2_fee_inr]);
+    return selectedTier?.initial_fee_inr ?? selectedTier?.fee_inr ?? 0;
+  }, [selectedTier]);
 
   const feeBreakdown = useMemo(() => {
-    const gstRate = event.gst_rate_percent ?? 18;
+    const gstRate = event?.gst_rate_percent ?? 18;
     if (selectedTier) {
       return getTierFeeBreakdown(selectedTier, gstRate);
     }
@@ -242,7 +328,7 @@ export function RegistrationWizard() {
       },
       gstRate
     );
-  }, [selectedTier, event.gst_rate_percent, regType, totalFee]);
+  }, [selectedTier, event?.gst_rate_percent, regType, totalFee]);
 
   const selectedChallenge = useMemo(
     () => challenges.find((c) => c.slug === challengeSlug) || challenges[0],
@@ -301,6 +387,18 @@ export function RegistrationWizard() {
         setGlobalError("Please select one challenge track.");
         return;
       }
+      if (selectedChallengeActiveReg && selectedChallengeActiveReg.registration_status !== "PENDING_PAYMENT") {
+        setGlobalError(
+          `You already have an active entry for "${selectedChallenge?.title || challengeSlug}" (${selectedChallengeActiveReg.registration_code}). Please choose a different challenge or manage this entry in Dashboard.`
+        );
+        return;
+      }
+      if (quotaReached && !selectedChallengeActiveReg) {
+        setGlobalError(
+          `You have reached the maximum of ${maxChallenges} active challenge entries allowed per participant for this event.`
+        );
+        return;
+      }
       setStep(2);
       void persistDraft(2);
       return;
@@ -323,6 +421,23 @@ export function RegistrationWizard() {
         setFieldErrors({ leader: errs });
         setGlobalError("Please complete all required Team Leader fields.");
         return;
+      }
+      try {
+        const chk = await apiFetch<{ conflicts: { email: string; message: string }[] }>(
+          "/registrations/check-participants",
+          {
+            method: "POST",
+            body: JSON.stringify({ challenge_slug: challengeSlug, emails: [leader.email.trim()] }),
+          }
+        );
+        if (chk.conflicts && chk.conflicts.length > 0) {
+          const msg = chk.conflicts[0].message;
+          setFieldErrors({ leader: { email: msg } });
+          setGlobalError(msg);
+          return;
+        }
+      } catch {
+        // Non-blocking fallback: final submit still enforces server-side transaction check.
       }
       setFieldErrors({});
       const next = isSoloTier ? 5 : 4;
@@ -354,6 +469,31 @@ export function RegistrationWizard() {
         setGlobalError("Please fix errors in your team member forms.");
         return;
       }
+
+      try {
+        const chk = await apiFetch<{ conflicts: { email: string; message: string }[] }>(
+          "/registrations/check-participants",
+          {
+            method: "POST",
+            body: JSON.stringify({ challenge_slug: challengeSlug, emails: members.map((m) => m.email.trim()) }),
+          }
+        );
+        if (chk.conflicts && chk.conflicts.length > 0) {
+          const conflictMap = new Map(chk.conflicts.map((c) => [c.email.toLowerCase(), c.message]));
+          members.forEach((m, idx) => {
+            const msg = conflictMap.get(m.email.trim().toLowerCase());
+            if (msg) {
+              nextErrs[`member_${idx}`] = { ...(nextErrs[`member_${idx}`] || {}), email: msg };
+            }
+          });
+          setFieldErrors(nextErrs);
+          setGlobalError(chk.conflicts[0].message);
+          return;
+        }
+      } catch {
+        // Non-blocking fallback: final submit still enforces server-side transaction check.
+      }
+
       setFieldErrors({});
       setStep(5);
       void persistDraft(5);
@@ -445,9 +585,26 @@ export function RegistrationWizard() {
       setActivePayment(orderRes.payment);
       setStep(7);
     } catch (err) {
-      if (err instanceof ApiError && err.details && Object.keys(err.details).length > 0) {
-        const firstDetail = Object.values(err.details)[0];
-        setGlobalError(firstDetail ? `${err.message} (${firstDetail})` : err.message);
+      if (err instanceof ApiError && err.details && typeof err.details === "object") {
+        const detailsObj = err.details as Record<string, string>;
+        const nextErrs: Record<string, Record<string, string>> = {};
+        for (const [k, msg] of Object.entries(detailsObj)) {
+          if (k === "participants.0.email") {
+            nextErrs.leader = { ...(nextErrs.leader || {}), email: msg };
+          } else {
+            const m = k.match(/^participants\.(\d+)\.(.+)$/);
+            if (m) {
+              const pIdx = Number(m[1]);
+              if (pIdx === 0) nextErrs.leader = { ...(nextErrs.leader || {}), [m[2]]: msg };
+              else nextErrs[`member_${pIdx - 1}`] = { ...(nextErrs[`member_${pIdx - 1}`] || {}), [m[2]]: msg };
+            }
+          }
+        }
+        if (Object.keys(nextErrs).length > 0) {
+          setFieldErrors(nextErrs);
+        }
+        const firstDetail = Object.values(detailsObj)[0];
+        setGlobalError(firstDetail ? firstDetail : err.message);
       } else {
         setGlobalError((err as Error).message || "Unable to submit registration.");
       }
@@ -518,15 +675,19 @@ export function RegistrationWizard() {
 
   const formatINR = (n: number) => new Intl.NumberFormat("en-IN").format(n);
 
-  if (authLoading) {
+  if (authLoading || eventLoading) {
     return (
       <div className="mx-auto max-w-xl px-4 py-20 text-center">
         <div className="glass-panel rounded-2xl p-8 space-y-3">
           <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#00D4FF]" />
-          <p className="text-sm font-medium text-[#AAB4C8]">Checking your account session...</p>
+          <p className="text-sm font-medium text-[#AAB4C8]">Loading live challenge registration...</p>
         </div>
       </div>
     );
+  }
+
+  if (eventError || !event) {
+    return <EventErrorState message="Unable to load live registration configuration from server." onRetry={() => void refetchEvent()} />;
   }
 
   if (!user) {
@@ -558,7 +719,7 @@ export function RegistrationWizard() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:py-10 sm:px-6 lg:px-8 2xl:max-w-6xl min-[2200px]:max-w-7xl min-[3200px]:max-w-[1600px]">
       {/* Progress Bar */}
       <div className="mb-8">
         <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
@@ -586,6 +747,38 @@ export function RegistrationWizard() {
           })}
         </div>
       </div>
+
+      {/* Active Registration & Multi-Challenge Quota Notice */}
+      {activeUserRegs.length > 0 && step < 7 && (
+        <div
+          className={`mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-sm ${
+            quotaReached
+              ? "border-amber-400/40 bg-amber-500/10"
+              : "border-[#00D4FF]/35 bg-[#00D4FF]/10"
+          }`}
+        >
+          <div>
+            <p className={`font-bold ${quotaReached ? "text-amber-200" : "text-white"}`}>
+              Active Challenge Quota: {activeUserRegs.length} / {maxChallenges} Track
+              {maxChallenges > 1 ? "s" : ""} Used
+              {quotaReached ? " (Limit Reached)" : ""}
+            </p>
+            <p className="mt-0.5 text-xs text-[#DCE3F2]">
+              {quotaReached
+                ? `Your account (${user.email}) has reached the maximum of ${maxChallenges} active registration${maxChallenges > 1 ? "s" : ""} allowed for this event.`
+                : `You already hold ${activeUserRegs.length} active entry (${activeUserRegs.map((r) => `${r.challenge_sector}: ${r.registration_code}`).join(", ")}). You can register and pay separately for ${maxChallenges - activeUserRegs.length} more distinct challenge track${maxChallenges - activeUserRegs.length > 1 ? "s" : ""}.`}
+            </p>
+          </div>
+          <Link
+            href="/dashboard"
+            className={`rounded-lg px-4 py-1.5 text-xs font-bold text-[#080D1B] ${
+              quotaReached ? "bg-amber-400" : "bg-[#00D4FF]"
+            }`}
+          >
+            View in Dashboard
+          </Link>
+        </div>
+      )}
 
       {/* Draft Recovery Banner */}
       {resumableDraft && step < 7 && (
@@ -672,6 +865,7 @@ export function RegistrationWizard() {
                   .map((ch) => {
                   const selected = challengeSlug === ch.slug;
                   const expanded = expandedChallenge === ch.slug;
+                  const existingOnTrack = activeUserRegs.find((r) => r.challenge_slug === ch.slug);
                   return (
                     <div
                       key={ch.slug}
@@ -679,17 +873,26 @@ export function RegistrationWizard() {
                       className={`cursor-pointer rounded-2xl p-5 transition ${
                         selected
                           ? "border-2 border-[#00D4FF] bg-[#132044]"
-                          : "glass-panel hover:border-white/30"
+                          : existingOnTrack
+                            ? "border border-emerald-400/35 bg-emerald-500/5 hover:border-emerald-400/60"
+                            : "glass-panel hover:border-white/30"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span
                           className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                           style={{ backgroundColor: `${ch.accent_color}22`, color: ch.accent_color }}
                         >
                           {ch.code} • {ch.sector}
                         </span>
-                        {selected && <CheckCircle2 className="h-5 w-5 text-[#00D4FF]" />}
+                        <div className="flex items-center gap-2">
+                          {existingOnTrack && (
+                            <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                              Entered • {existingOnTrack.registration_status.replaceAll("_", " ")}
+                            </span>
+                          )}
+                          {selected && <CheckCircle2 className="h-5 w-5 text-[#00D4FF]" />}
+                        </div>
                       </div>
                       <h3 className="mt-3 text-lg font-bold text-white">{ch.title}</h3>
                       <p className="mt-1.5 text-xs leading-relaxed text-[#AAB4C8]">{ch.short_summary}</p>
@@ -1218,8 +1421,42 @@ export function RegistrationWizard() {
                 {[
                   { key: "accurate" as const, label: "I confirm that the information provided is accurate." },
                   { key: "rules" as const, label: "I agree to the event participation rules." },
-                  { key: "terms" as const, label: "I agree to the Terms & Conditions." },
-                  { key: "privacy" as const, label: "I agree to the Privacy Policy." },
+                  {
+                    key: "terms" as const,
+                    label: (
+                      <>
+                        I agree to the{" "}
+                        <Link
+                          href="/terms"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-[#00D4FF] underline hover:text-white"
+                        >
+                          Terms &amp; Conditions
+                        </Link>
+                        .
+                      </>
+                    ),
+                  },
+                  {
+                    key: "privacy" as const,
+                    label: (
+                      <>
+                        I agree to the{" "}
+                        <Link
+                          href="/privacy"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-[#00D4FF] underline hover:text-white"
+                        >
+                          Privacy Policy
+                        </Link>
+                        .
+                      </>
+                    ),
+                  },
                 ].map((c) => (
                   <label key={c.key} className="flex items-start gap-3 cursor-pointer text-[#AAB4C8] hover:text-white">
                     <input
@@ -1260,6 +1497,10 @@ export function RegistrationWizard() {
                       Secure Checkout
                     </span>
                     <h1 className="mt-1 text-2xl font-bold text-white">Complete Payment</h1>
+                    <p className="mt-1 text-xs font-semibold text-white">
+                      {pendingReg.challenge_sector || selectedChallenge?.sector}:{" "}
+                      {pendingReg.challenge_title || selectedChallenge?.title}
+                    </p>
                     <p className="mt-1 text-xs text-[#AAB4C8]">
                       Registration Ref: <strong className="text-white">{pendingReg.registration_code}</strong> •{" "}
                       Order ID: <strong className="text-white">{activePayment?.order_id || "Pending"}</strong>
@@ -1405,7 +1646,9 @@ export function RegistrationWizard() {
                       Test Payment Simulator (Development Mode)
                     </div>
                     <p className="mt-1 text-xs text-[#AAB4C8]">
-                      Simulate a payment outcome to test registration confirmation. Disabled in production.
+                      Simulate a payment outcome to test registration confirmation. Disabled in production — Cashfree Checkout activates automatically once{" "}
+                      <code className="text-cyan-300">PAYMENT_PROVIDER=cashfree</code> and API keys are set in{" "}
+                      <code className="text-cyan-300">.env</code>.
                     </p>
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <button

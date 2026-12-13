@@ -23,6 +23,8 @@ interface Props {
   manualPlaceholder?: string;
   maxLength?: number;
   hasError?: boolean;
+  allowOther?: boolean;
+  isClearable?: boolean;
   options?: SelectOptionMeta[];
   loadOptions?: (query: string) => Promise<SelectOptionMeta[]>;
 }
@@ -33,6 +35,8 @@ function buildDarkStyles(hasError?: boolean): StylesConfig<SelectOptionMeta, fal
       ...base,
       marginTop: "0.375rem",
       minHeight: "42px",
+      width: "100%",
+      minWidth: 0,
       borderRadius: "0.75rem",
       backgroundColor: hasError ? "rgba(244, 63, 94, 0.05)" : "#080D1B",
       borderColor: state.isFocused
@@ -50,25 +54,41 @@ function buildDarkStyles(hasError?: boolean): StylesConfig<SelectOptionMeta, fal
     valueContainer: (base) => ({
       ...base,
       padding: "0.15rem 0.75rem",
+      minWidth: 0,
+      overflow: "hidden",
     }),
     input: (base) => ({
       ...base,
       color: "#FFFFFF",
+      minWidth: 0,
     }),
     singleValue: (base) => ({
       ...base,
       color: "#FFFFFF",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      maxWidth: "100%",
     }),
     placeholder: (base) => ({
       ...base,
       color: "#64748B",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      maxWidth: "100%",
     }),
     menuPortal: (base) => ({
       ...base,
-      zIndex: 110,
+      zIndex: 9999,
+      maxWidth: "calc(100vw - 16px)",
     }),
     menu: (base) => ({
       ...base,
+      width: "100%",
+      minWidth: 0,
+      maxWidth: "calc(100vw - 24px)",
+      zIndex: 9999,
       borderRadius: "0.75rem",
       backgroundColor: "#0E162B",
       border: "1px solid rgba(255, 255, 255, 0.15)",
@@ -77,8 +97,17 @@ function buildDarkStyles(hasError?: boolean): StylesConfig<SelectOptionMeta, fal
     }),
     menuList: (base) => ({
       ...base,
-      maxHeight: "260px",
+      maxHeight: "min(280px, 42dvh)",
       padding: "0.25rem",
+    }),
+    groupHeading: (base) => ({
+      ...base,
+      fontSize: "0.6875rem",
+      fontWeight: 700,
+      textTransform: "uppercase",
+      letterSpacing: "0.06em",
+      color: "#00D4FF",
+      padding: "0.4rem 0.75rem 0.25rem",
     }),
     option: (base, state) => {
       const isOther = state.data.value === OTHER_OPTION_VALUE;
@@ -86,7 +115,11 @@ function buildDarkStyles(hasError?: boolean): StylesConfig<SelectOptionMeta, fal
         ...base,
         borderRadius: "0.5rem",
         fontSize: "0.8125rem",
-        padding: "0.5rem 0.75rem",
+        lineHeight: 1.35,
+        whiteSpace: "normal",
+        wordBreak: "break-word",
+        overflowWrap: "anywhere",
+        padding: "0.55rem 0.75rem",
         cursor: "pointer",
         fontWeight: isOther ? 700 : 400,
         backgroundColor: state.isSelected
@@ -132,12 +165,17 @@ export function SearchableOtherSelect({
   manualPlaceholder = "Type manually...",
   maxLength = 200,
   hasError = false,
+  allowOther = true,
+  isClearable = true,
   options,
   loadOptions,
 }: Props) {
   const staticMode = Boolean(options);
   const initialIsManual =
-    staticMode && Boolean(value.trim()) && !options!.some((o) => o.value.toLowerCase() === value.trim().toLowerCase());
+    allowOther &&
+    staticMode &&
+    Boolean(value.trim()) &&
+    !options!.some((o) => o.value.toLowerCase() === value.trim().toLowerCase());
 
   const [manualMode, setManualMode] = useState<boolean>(initialIsManual);
   const [typedQuery, setTypedQuery] = useState<string>("");
@@ -145,11 +183,13 @@ export function SearchableOtherSelect({
   const manualInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (staticMode && value.trim()) {
+    if (allowOther && staticMode && value.trim()) {
       const matched = options!.some((o) => o.value.toLowerCase() === value.trim().toLowerCase());
       if (!matched) setManualMode(true);
+    } else if (!allowOther && manualMode) {
+      setManualMode(false);
     }
-  }, [options, staticMode, value]);
+  }, [allowOther, manualMode, options, staticMode, value]);
 
   useEffect(() => {
     if (manualMode) {
@@ -168,23 +208,23 @@ export function SearchableOtherSelect({
     [otherOptionLabel]
   );
 
-  const staticOptionsWithOther = useMemo(
-    () => (options ? [...options, otherOption] : [otherOption]),
-    [options, otherOption]
-  );
+  const staticOptionsWithOther = useMemo(() => {
+    if (!options) return allowOther ? [otherOption] : [];
+    return allowOther ? [...options, otherOption] : options;
+  }, [allowOther, options, otherOption]);
 
   const selectedStaticOption = useMemo(() => {
-    if (manualMode) return otherOption;
+    if (allowOther && manualMode) return otherOption;
     if (!value) return null;
     const found = options?.find((o) => o.value.toLowerCase() === value.trim().toLowerCase());
     return found || { value, label: value };
-  }, [manualMode, options, otherOption, value]);
+  }, [allowOther, manualMode, options, otherOption, value]);
 
   const selectedAsyncOption = useMemo(() => {
-    if (manualMode) return otherOption;
+    if (allowOther && manualMode) return otherOption;
     if (!value) return null;
     return { value, label: value };
-  }, [manualMode, otherOption, value]);
+  }, [allowOther, manualMode, otherOption, value]);
 
   const handleSelectChange = (selected: SelectOptionMeta | null) => {
     if (!selected) {
@@ -192,7 +232,7 @@ export function SearchableOtherSelect({
       onChange("");
       return;
     }
-    if (selected.value === OTHER_OPTION_VALUE) {
+    if (allowOther && selected.value === OTHER_OPTION_VALUE) {
       setManualMode(true);
       const seed = typedQuery.trim().slice(0, maxLength);
       if (seed && !value) {
@@ -209,16 +249,16 @@ export function SearchableOtherSelect({
   const debouncedLoadOptions = (inputVal: string): Promise<SelectOptionMeta[]> => {
     return new Promise((resolve) => {
       if (!loadOptions) {
-        resolve([otherOption]);
+        resolve(allowOther ? [otherOption] : []);
         return;
       }
       if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = window.setTimeout(async () => {
         try {
           const items = await loadOptions(inputVal);
-          resolve([...items, otherOption]);
+          resolve(allowOther ? [...items, otherOption] : items);
         } catch {
-          resolve([otherOption]);
+          resolve(allowOther ? [otherOption] : []);
         }
       }, 220);
     });
@@ -228,43 +268,48 @@ export function SearchableOtherSelect({
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
   return (
-    <div>
+    <div className="min-w-0 w-full max-w-full">
       {loadOptions ? (
         <AsyncSelect<SelectOptionMeta, false>
           instanceId={instanceId}
           cacheOptions
           defaultOptions
-          isClearable
+          isClearable={isClearable}
           value={selectedAsyncOption}
           loadOptions={debouncedLoadOptions}
           filterOption={(opt, rawInput) => {
-            if (opt.data.value === OTHER_OPTION_VALUE) return true;
+            if (allowOther && opt.data.value === OTHER_OPTION_VALUE) return true;
             return opt.label.toLowerCase().includes(rawInput.trim().toLowerCase());
           }}
           onInputChange={(val) => setTypedQuery(val)}
           onChange={handleSelectChange}
           placeholder={placeholder}
-          noOptionsMessage={() => 'Type to search or pick "Other" below'}
+          noOptionsMessage={() => (allowOther ? 'Type to search or pick "Other" below' : "No matching options found")}
           menuPortalTarget={portalTarget}
           menuPosition="fixed"
+          menuPlacement="auto"
+          menuShouldBlockScroll={false}
           styles={styles}
         />
       ) : (
         <Select<SelectOptionMeta, false>
           instanceId={instanceId}
-          isClearable
+          isClearable={isClearable}
           isSearchable
           options={staticOptionsWithOther}
           value={selectedStaticOption}
           filterOption={(opt, rawInput) => {
-            if (opt.data.value === OTHER_OPTION_VALUE) return true;
+            if (allowOther && opt.data.value === OTHER_OPTION_VALUE) return true;
             return opt.label.toLowerCase().includes(rawInput.trim().toLowerCase());
           }}
           onInputChange={(val) => setTypedQuery(val)}
           onChange={handleSelectChange}
           placeholder={placeholder}
+          noOptionsMessage={() => (allowOther ? 'Type to search or pick "Other" below' : "No matching options found")}
           menuPortalTarget={portalTarget}
           menuPosition="fixed"
+          menuPlacement="auto"
+          menuShouldBlockScroll={false}
           styles={styles}
         />
       )}

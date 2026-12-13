@@ -337,41 +337,41 @@ export function OtpAuthInline({
 
       {/* Segmented Mode Switcher (hidden once OTP verification step is active) */}
       {!(registerOtpSent || otpSent || resetOtpSent) && (
-        <div className="mt-5 grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-[#080D1B]/90 p-1">
+        <div className="mt-5 grid grid-cols-1 gap-1.5 rounded-xl border border-white/10 bg-[#080D1B]/90 p-1 min-[380px]:grid-cols-3">
         <button
           type="button"
           onClick={() => switchMode("login")}
-          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
             mode === "login"
               ? "bg-gradient-to-r from-[#4263FF] to-[#00D4FF] text-white shadow-sm"
               : "text-[#AAB4C8] hover:text-white"
           }`}
         >
-          <LogIn className="h-3.5 w-3.5" />
+          <LogIn className="h-3.5 w-3.5 shrink-0" />
           Sign In
         </button>
         <button
           type="button"
           onClick={() => switchMode("register")}
-          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
             mode === "register"
               ? "bg-gradient-to-r from-[#4263FF] to-[#00D4FF] text-white shadow-sm"
               : "text-[#AAB4C8] hover:text-white"
           }`}
         >
-          <UserPlus className="h-3.5 w-3.5" />
+          <UserPlus className="h-3.5 w-3.5 shrink-0" />
           Create Account
         </button>
         <button
           type="button"
           onClick={() => switchMode("otp")}
-          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
             mode === "otp"
               ? "bg-gradient-to-r from-[#4263FF] to-[#00D4FF] text-white shadow-sm"
               : "text-[#AAB4C8] hover:text-white"
           }`}
         >
-          <MailCheck className="h-3.5 w-3.5" />
+          <MailCheck className="h-3.5 w-3.5 shrink-0" />
           Email OTP
         </button>
       </div>

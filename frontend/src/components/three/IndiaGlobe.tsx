@@ -219,8 +219,8 @@ export function IndiaGlobe() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[540px] flex-col items-center 2xl:max-w-[620px] min-[2200px]:max-w-[700px]">
-      <div className="relative h-[300px] w-full cursor-grab active:cursor-grabbing sm:h-[400px] lg:h-[460px] 2xl:h-[520px] min-[2200px]:h-[600px]">
+    <div className="relative mx-auto flex w-full max-w-[340px] flex-col items-center sm:max-w-[540px] 2xl:max-w-[640px] min-[2200px]:max-w-[740px] min-[3200px]:max-w-[860px]">
+      <div className="relative h-[260px] w-full cursor-grab active:cursor-grabbing sm:h-[400px] lg:h-[460px] 2xl:h-[520px] min-[2200px]:h-[600px] min-[3200px]:h-[680px]">
         <div className="pointer-events-none absolute inset-6 rounded-full bg-radial from-[#4263FF]/20 via-transparent to-transparent blur-3xl" />
         <GlobeErrorBoundary fallback={<WebGLFallback />}>
           <Canvas

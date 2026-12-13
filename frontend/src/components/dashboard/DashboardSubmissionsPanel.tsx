@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { PaymentRecord, Registration, Submission } from "@/types";
-import { AlertCircle, Award, CheckCircle2, Clock, CreditCard, Loader2, Lock, Send, Trophy } from "lucide-react";
+import { AlertCircle, Award, CheckCircle2, Clock, CreditCard, Loader2, Lock, Send, Trophy, X } from "lucide-react";
 
 const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
 const HTTP_URL_RE = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
@@ -31,6 +31,9 @@ export function DashboardSubmissionsPanel({
   });
   const [subErrs, setSubErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [selCheckoutOpen, setSelCheckoutOpen] = useState(false);
+  const [selCheckoutOrder, setSelCheckoutOrder] = useState<PaymentRecord | null>(null);
+  const [selCheckoutErr, setSelCheckoutErr] = useState<string | null>(null);
 
   const loadSubs = () => {
     apiFetch<{ submissions: Submission[] }>(`/registrations/${reg.id}/submissions`)
@@ -82,7 +85,9 @@ export function DashboardSubmissionsPanel({
     const errs: Record<string, string> = {};
     if (roundNumber === 1) {
       if (r1.title.trim().length < 3 || r1.title.trim().length > 200) errs.r1_title = "Solution title must be 3–200 characters.";
-      if (!HTTP_URL_RE.test(r1.pitch_url.trim()) || r1.pitch_url.trim().length > 500) errs.r1_pitch_url = "Enter a valid https:// or http:// URL (max 500 chars).";
+      if (!HTTP_URL_RE.test(r1.pitch_url.trim()) || r1.pitch_url.trim().length > 500) {
+        errs.r1_pitch_url = "Enter a valid https:// or http:// document URL (e.g. Google Drive, Docs, Canva, or Notion link).";
+      }
       if (r1.summary.trim().length < 20 || r1.summary.trim().length > 5000) errs.r1_summary = "Summary must be 20–5,000 characters.";
     } else {
       if (r2.title.trim().length < 3 || r2.title.trim().length > 200) errs.r2_title = "Prototype title must be 3–200 characters.";
@@ -120,6 +125,8 @@ export function DashboardSubmissionsPanel({
   };
 
   const handlePaySelectionFee = async () => {
+    setSelCheckoutOpen(true);
+    setSelCheckoutErr(null);
     setBusy(true);
     try {
       const orderRes = await apiFetch<{ payment: PaymentRecord }>("/payments/create-order", {
@@ -127,35 +134,63 @@ export function DashboardSubmissionsPanel({
         headers: { "Idempotency-Key": `sel_${reg.id}_${Date.now()}` },
         body: JSON.stringify({ registration_id: reg.id }),
       });
-      if (orderRes.payment.provider === "cashfree" && orderRes.payment.provider_session_id) {
-        const cfRes = await launchCashfreeCheckout(orderRes.payment.provider_session_id);
-        if (!cfRes.completed && cfRes.error) {
-          toast.warning(cfRes.error);
-        }
-        const ver = await apiFetch<{ payment: PaymentRecord }>("/payments/verify", {
-          method: "POST",
-          headers: { "Idempotency-Key": `sel_cf_ver_${orderRes.payment.order_id}_${Date.now()}` },
-          body: JSON.stringify({ order_id: orderRes.payment.order_id }),
-        });
-        if (ver.payment.payment_status === "SUCCESS") {
-          toast.success("Selection fee paid! Round 2 submission is now unlocked.");
-          onRefresh();
-        } else {
-          toast.info(`Payment status: ${ver.payment.payment_status}. Please complete payment to unlock Round 2.`);
-        }
-      } else if (IS_DEV_MODE) {
-        await apiFetch("/payments/verify", {
-          method: "POST",
-          headers: { "Idempotency-Key": `sel_ver_${orderRes.payment.order_id}` },
-          body: JSON.stringify({ order_id: orderRes.payment.order_id, simulate_outcome: "success" }),
-        });
+      setSelCheckoutOrder(orderRes.payment);
+    } catch (err) {
+      setSelCheckoutErr((err as Error).message || "Unable to initiate selection payment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLaunchSelectionCashfree = async () => {
+    if (!selCheckoutOrder?.provider_session_id) return;
+    setBusy(true);
+    setSelCheckoutErr(null);
+    try {
+      const cfRes = await launchCashfreeCheckout(selCheckoutOrder.provider_session_id);
+      if (!cfRes.completed && cfRes.error) {
+        setSelCheckoutErr(cfRes.error);
+      }
+      const ver = await apiFetch<{ payment: PaymentRecord }>("/payments/verify", {
+        method: "POST",
+        headers: { "Idempotency-Key": `sel_cf_ver_${selCheckoutOrder.order_id}_${Date.now()}` },
+        body: JSON.stringify({ order_id: selCheckoutOrder.order_id }),
+      });
+      setSelCheckoutOrder(ver.payment);
+      if (ver.payment.payment_status === "SUCCESS") {
         toast.success("Selection fee paid! Round 2 submission is now unlocked.");
+        setSelCheckoutOpen(false);
         onRefresh();
       } else {
-        toast.info(`Order ${orderRes.payment.order_id} created. Complete payment via gateway.`);
+        setSelCheckoutErr(`Payment status: ${ver.payment.payment_status}. Please complete payment to unlock Round 2.`);
       }
     } catch (err) {
-      toast.error((err as Error).message || "Unable to initiate selection payment.");
+      setSelCheckoutErr((err as Error).message || "Unable to verify Cashfree payment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSimulateSelectionOutcome = async (outcome: "success" | "failed" | "cancelled") => {
+    if (!selCheckoutOrder) return;
+    setBusy(true);
+    setSelCheckoutErr(null);
+    try {
+      const ver = await apiFetch<{ payment: PaymentRecord }>("/payments/verify", {
+        method: "POST",
+        headers: { "Idempotency-Key": `sel_ver_${selCheckoutOrder.order_id}_${outcome}_${Date.now()}` },
+        body: JSON.stringify({ order_id: selCheckoutOrder.order_id, simulate_outcome: outcome }),
+      });
+      setSelCheckoutOrder(ver.payment);
+      if (ver.payment.payment_status === "SUCCESS") {
+        toast.success("Selection fee paid! Round 2 submission is now unlocked.");
+        setSelCheckoutOpen(false);
+        onRefresh();
+      } else {
+        setSelCheckoutErr(`Payment status: ${ver.payment.payment_status}. Retry when ready.`);
+      }
+    } catch (err) {
+      setSelCheckoutErr((err as Error).message || "Unable to verify selection payment.");
     } finally {
       setBusy(false);
     }
@@ -267,7 +302,9 @@ export function DashboardSubmissionsPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-white">Round 1 — Problem Pitch Submission</h3>
-            <p className="text-[#AAB4C8]">Submit your 1-page pitch deck / document URL and solution summary.</p>
+            <p className="text-[#AAB4C8]">
+              Share a public/accessible Document URL for your 1-page pitch proposal and describe your solution architecture.
+            </p>
           </div>
           {s1 && (
             <span className="rounded-full bg-white/10 px-3 py-1 font-semibold text-[#00D4FF]">
@@ -289,14 +326,17 @@ export function DashboardSubmissionsPanel({
                 <p className="leading-relaxed">{s1.reviewer_notes}</p>
               </div>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
+                <label className="mb-1.5 block text-[11px] font-medium text-[#AAB4C8]">
+                  Solution Title *
+                </label>
                 <input
                   required
                   minLength={3}
                   maxLength={200}
                   readOnly={!canEditR1}
-                  placeholder="Solution Title *"
+                  placeholder="e.g. MedTrack Offline Triage Assistant"
                   value={r1.title}
                   onChange={(e) => {
                     setR1({ ...r1, title: e.target.value });
@@ -307,12 +347,15 @@ export function DashboardSubmissionsPanel({
                 {subErrs.r1_title && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_title}</p>}
               </div>
               <div>
+                <label className="mb-1.5 block text-[11px] font-medium text-[#AAB4C8]">
+                  Document URL (1-Page Proposal / Pitch Link) *
+                </label>
                 <input
                   required
                   type="url"
                   maxLength={500}
                   readOnly={!canEditR1}
-                  placeholder="Pitch Deck / Document URL (https://...) *"
+                  placeholder="https://drive.google.com/... or https://docs.google.com/..."
                   value={r1.pitch_url}
                   onChange={(e) => {
                     setR1({ ...r1, pitch_url: e.target.value });
@@ -320,10 +363,19 @@ export function DashboardSubmissionsPanel({
                   }}
                   className={`w-full rounded-xl border px-3 py-2 text-white ${!canEditR1 ? "opacity-80 cursor-default " : ""}${subErrs.r1_pitch_url ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
                 />
-                {subErrs.r1_pitch_url && <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_pitch_url}</p>}
+                {subErrs.r1_pitch_url ? (
+                  <p className="mt-1 text-[11px] text-rose-400">{subErrs.r1_pitch_url}</p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-[#7D8AA4]">
+                    Paste your Google Drive PDF, Google Docs/Slides, Notion, Canva, or OneDrive document link (set access to &ldquo;Anyone with link can view&rdquo;).
+                  </p>
+                )}
               </div>
             </div>
             <div>
+              <label className="mb-1.5 block text-[11px] font-medium text-[#AAB4C8]">
+                Solution Summary &amp; Architecture Approach *
+              </label>
               <textarea
                 required
                 minLength={20}
@@ -526,6 +578,104 @@ export function DashboardSubmissionsPanel({
           </>
         )}
       </form>
+
+      {selCheckoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="glass-panel w-full max-w-lg rounded-2xl border border-[#00D4FF]/40 p-6 space-y-5">
+            <div className="flex items-start justify-between border-b border-white/10 pb-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                  Round 2 Selection Fee Checkout
+                </p>
+                <h3 className="mt-1 text-xl font-bold text-white">
+                  Pay ₹{new Intl.NumberFormat("en-IN").format(Math.max(0, selFee - selPaid))}
+                </h3>
+                <p className="text-xs text-[#AAB4C8]">
+                  Ref: {reg.registration_code}
+                  {selCheckoutOrder ? ` • Order: ${selCheckoutOrder.order_id}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelCheckoutOpen(false)}
+                className="text-[#AAB4C8] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {selCheckoutErr && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+                {selCheckoutErr}
+              </div>
+            )}
+
+            {busy && !selCheckoutOrder ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-sm text-[#AAB4C8]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#00D4FF]" /> Creating payment order...
+              </div>
+            ) : selCheckoutOrder ? (
+              selCheckoutOrder.provider === "cashfree" && selCheckoutOrder.provider_session_id ? (
+                <div className="space-y-3 rounded-xl border border-[#00D4FF]/30 bg-[#00D4FF]/10 p-4">
+                  <p className="text-xs font-bold text-white">Pay Securely via Cashfree Gateway</p>
+                  <p className="text-[11px] text-[#AAB4C8]">
+                    Status: <strong className="text-white">{selCheckoutOrder.payment_status}</strong> • UPI, Cards &amp; NetBanking supported.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleLaunchSelectionCashfree}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CreditCard className="h-3.5 w-3.5" />}
+                    {busy ? "Verifying Payment..." : "Pay Now via Cashfree"}
+                  </button>
+                </div>
+              ) : IS_DEV_MODE ? (
+                <div className="space-y-3 rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-4">
+                  <p className="text-xs font-bold text-white">Development Gateway Simulator</p>
+                  <p className="text-[11px] text-[#AAB4C8]">
+                    Status: <strong className="text-white">{selCheckoutOrder.payment_status}</strong>. Cashfree checkout opens automatically once{" "}
+                    <code className="text-cyan-300">PAYMENT_PROVIDER=cashfree</code> and API keys are configured in{" "}
+                    <code className="text-cyan-300">.env</code>.
+                  </p>
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSimulateSelectionOutcome("success")}
+                      className="rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      Simulate Success
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSimulateSelectionOutcome("failed")}
+                      className="rounded-xl bg-rose-600/80 px-3 py-2.5 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50"
+                    >
+                      Simulate Failed
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSimulateSelectionOutcome("cancelled")}
+                      className="rounded-xl border border-white/20 bg-white/5 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
+                    >
+                      Simulate Cancelled
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-xs text-[#AAB4C8]">
+                  Order <strong className="text-white">{selCheckoutOrder.order_id}</strong> is pending via{" "}
+                  <strong className="text-white">{selCheckoutOrder.provider}</strong>.
+                </div>
+              )
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -58,6 +58,54 @@ export interface TimelineStage {
   title: string;
   window: string;
   description: string;
+  deadline_at?: string;
+}
+
+export interface EventFAQItem {
+  id: string;
+  event_id: string;
+  q: string;
+  a: string;
+  sort_order: number;
+}
+
+export interface EventTimelineItem {
+  id: string;
+  event_id: string;
+  stage: string;
+  title: string;
+  window: string;
+  description: string;
+  deadline_at?: string;
+  sort_order: number;
+}
+
+export interface EventPrizeItem {
+  id: string;
+  event_id: string;
+  rank: number;
+  title: string;
+  amount_inr: number;
+  status: string;
+  sort_order: number;
+}
+
+export interface EventTierItem {
+  id: string;
+  event_id: string;
+  code: string;
+  label: string;
+  team_size: number;
+  initial_base_fee_inr: number;
+  selection_base_fee_inr: number;
+  initial_gst_inr: number;
+  initial_fee_inr: number;
+  selection_gst_inr: number;
+  selection_fee_inr: number;
+  fee_inr: number;
+  description: string;
+  is_active: boolean;
+  sort_order: number;
 }
 
 export interface ContactInquiry {
@@ -125,6 +173,7 @@ export interface EventConfig {
   description: string;
   is_registration_open: boolean;
   payment_approval_required?: boolean;
+  max_challenges_per_participant?: number;
   registration_capacity?: number | null;
   registration_deadline?: string | null;
   event_start_date?: string | null;
@@ -235,17 +284,41 @@ export interface TeamInfo {
 export interface PaymentRecord {
   id: string;
   registration_id: string;
+  registration_code?: string;
+  team_leader_email?: string;
+  team_name?: string;
+  challenge_id?: string;
+  challenge_slug?: string;
+  challenge_sector?: string;
+  challenge_title?: string;
   order_id: string;
   transaction_id?: string;
   amount: number;
   currency: string;
   provider: string;
   payment_stage?: "INITIAL" | "SELECTION";
-  payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED";
+  payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED" | "REFUNDED";
   provider_reference?: string;
   provider_session_id?: string;
   failure_reason?: string;
+  refund_id?: string;
+  refund_amount?: number;
+  refunded_at?: string;
   verified_at?: string;
+  created_at: string;
+}
+
+export interface PaymentException {
+  id: string;
+  payment_id?: string | null;
+  registration_id?: string | null;
+  order_id: string;
+  evidence_ref?: string;
+  code: string;
+  details: string;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  resolution_note?: string;
   created_at: string;
 }
 

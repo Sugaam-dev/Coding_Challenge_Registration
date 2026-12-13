@@ -51,32 +51,75 @@ async function ensureCSRFToken(force = false): Promise<string | null> {
   return csrfPromise;
 }
 
-// Single-flight refresh lock prevents concurrent 401 calls from triggering multiple rotations.
+// Single-flight + cross-tab refresh lock prevents concurrent 401 calls from triggering token-reuse revocations.
 let participantRefreshPromise: Promise<boolean> | null = null;
 let adminRefreshPromise: Promise<boolean> | null = null;
 
-async function refreshSession(isAdmin: boolean): Promise<boolean> {
+function refreshTsKey(isAdmin: boolean): string {
+  return isAdmin ? "pmrg_refresh_ts_admin" : "pmrg_refresh_ts_user";
+}
+
+function getLastRefreshTs(isAdmin: boolean): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    return Number(window.localStorage.getItem(refreshTsKey(isAdmin)) || "0") || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function markSessionRefreshed(isAdmin: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(refreshTsKey(isAdmin), String(Date.now()));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+async function withCrossTabRefreshLock<T>(isAdmin: boolean, fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function") {
+    const lockName = isAdmin ? "pmrg_refresh_lock_admin" : "pmrg_refresh_lock_user";
+    return navigator.locks.request(lockName, fn);
+  }
+  return fn();
+}
+
+async function executeRefreshRequest(isAdmin: boolean): Promise<boolean> {
+  const csrf = await ensureCSRFToken();
+  const path = isAdmin ? "/admin/auth/refresh" : "/auth/refresh";
+  let res = await fetchWithTimeout(`${API_BASE}${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: csrf ? { "X-CSRF-Token": csrf } : {},
+  });
+  if (res.status === 403) {
+    const freshCsrf = await ensureCSRFToken(true);
+    res = await fetchWithTimeout(`${API_BASE}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: freshCsrf ? { "X-CSRF-Token": freshCsrf } : {},
+    });
+  }
+  if (res.ok) {
+    markSessionRefreshed(isAdmin);
+    return true;
+  }
+  return false;
+}
+
+async function refreshSession(isAdmin: boolean, reqStartedAt = Date.now()): Promise<boolean> {
   const active = isAdmin ? adminRefreshPromise : participantRefreshPromise;
   if (active) return active;
 
-  const runner = (async () => {
-    const csrf = await ensureCSRFToken();
-    const path = isAdmin ? "/admin/auth/refresh" : "/auth/refresh";
-    let res = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      credentials: "include",
-      headers: csrf ? { "X-CSRF-Token": csrf } : {},
-    });
-    if (res.status === 403) {
-      const freshCsrf = await ensureCSRFToken(true);
-      res = await fetch(`${API_BASE}${path}`, {
-        method: "POST",
-        credentials: "include",
-        headers: freshCsrf ? { "X-CSRF-Token": freshCsrf } : {},
-      });
+  const runner = withCrossTabRefreshLock(isAdmin, async () => {
+    const lastTs = getLastRefreshTs(isAdmin);
+    if (lastTs > 0 && lastTs >= reqStartedAt - 2000) {
+      // Another tab just rotated the refresh cookie while this request/tab was racing.
+      return true;
     }
-    return res.ok;
-  })()
+    return executeRefreshRequest(isAdmin);
+  })
     .catch(() => false)
     .finally(() => {
       if (isAdmin) adminRefreshPromise = null;
@@ -86,6 +129,20 @@ async function refreshSession(isAdmin: boolean): Promise<boolean> {
   if (isAdmin) adminRefreshPromise = runner;
   else participantRefreshPromise = runner;
   return runner;
+}
+
+export async function keepAliveSession(isAdmin: boolean, minIntervalMs = 9 * 60 * 1000): Promise<boolean> {
+  const lastTs = getLastRefreshTs(isAdmin);
+  if (lastTs > 0 && Date.now() - lastTs < minIntervalMs) {
+    return true;
+  }
+  return withCrossTabRefreshLock(isAdmin, async () => {
+    const recheck = getLastRefreshTs(isAdmin);
+    if (recheck > 0 && Date.now() - recheck < minIntervalMs) {
+      return true;
+    }
+    return executeRefreshRequest(isAdmin);
+  }).catch(() => false);
 }
 
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = 30000): Promise<Response> {
@@ -130,6 +187,7 @@ export async function apiFetch<T>(
     }
   }
 
+  const reqStartedAt = Date.now();
   let res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...rest,
     method,
@@ -151,7 +209,7 @@ export async function apiFetch<T>(
   }
 
   if (res.status === 401 && !skipRefresh && !path.includes("/auth/refresh")) {
-    const refreshed = await refreshSession(isAdmin);
+    const refreshed = await refreshSession(isAdmin, reqStartedAt);
     if (refreshed) {
       const csrf = isMutating ? await ensureCSRFToken() : null;
       if (csrf) headers["X-CSRF-Token"] = csrf;
@@ -162,6 +220,16 @@ export async function apiFetch<T>(
         credentials: "include",
       });
     }
+  }
+
+  if (
+    res.ok &&
+    (path === "/auth/login" ||
+      path === "/auth/verify-otp" ||
+      path === "/auth/reset-password" ||
+      path === "/admin/auth/login")
+  ) {
+    markSessionRefreshed(path.startsWith("/admin") || isAdmin);
   }
 
   const json = await res.json().catch(() => null);
@@ -188,12 +256,13 @@ export async function apiFetch<T>(
 }
 
 export async function downloadProtectedFile(path: string, fallbackFilename: string, isAdmin = false): Promise<void> {
+  const reqStartedAt = Date.now();
   let res = await fetchWithTimeout(`${API_BASE}${path}`, {
     method: "GET",
     credentials: "include",
   });
   if (res.status === 401) {
-    const refreshed = await refreshSession(isAdmin);
+    const refreshed = await refreshSession(isAdmin, reqStartedAt);
     if (refreshed) {
       res = await fetchWithTimeout(`${API_BASE}${path}`, {
         method: "GET",

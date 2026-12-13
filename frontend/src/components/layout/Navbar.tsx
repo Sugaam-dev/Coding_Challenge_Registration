@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
 import { Menu, X, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -25,11 +24,11 @@ export function Navbar({ announcement }: { announcement?: string | null }) {
   const { user } = useAuth();
 
   useEffect(() => {
-    // Hysteresis (enter > 48px, exit < 16px) prevents threshold jitter when scrolling.
+    // Hysteresis + zero layout-shift header prevents scroll-height feedback oscillation.
     const onScroll = () => {
       const y = window.scrollY;
       setScrolled((prev) => {
-        if (!prev && y > 48) return true;
+        if (!prev && y > 60) return true;
         if (prev && y < 16) return false;
         return prev;
       });
@@ -43,7 +42,7 @@ export function Navbar({ announcement }: { announcement?: string | null }) {
     <header
       className={`${isHome ? "fixed inset-x-0 top-0" : "sticky top-0"} z-50 border-b transition-[background-color,border-color,box-shadow,backdrop-filter] duration-300 ease-out ${
         scrolled
-          ? "border-white/10 bg-[#080D1B]/88 shadow-lg shadow-black/30 backdrop-blur-xl"
+          ? "border-white/10 bg-[#080D1B]/90 shadow-lg shadow-black/30 backdrop-blur-xl"
           : isHome
           ? "border-transparent bg-transparent"
           : "border-white/10 bg-[#080D1B]/80 backdrop-blur-xl"
@@ -54,30 +53,18 @@ export function Navbar({ announcement }: { announcement?: string | null }) {
           {announcement}
         </div>
       )}
-      <div
-        className={`mx-auto flex max-w-7xl items-center justify-between px-4 transition-[padding] duration-300 ease-out sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1680px] ${
-          scrolled ? "py-1.5 sm:py-2" : "py-3 sm:py-4"
-        }`}
-      >
+      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-4 sm:h-[88px] sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
         <Link href="/" className="group flex items-center leading-none">
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            whileHover={{ scale: 1.04 }}
-            transition={{ type: "spring", stiffness: 280, damping: 22 }}
-            className="relative flex origin-left items-center"
-          >
+          <div className="relative flex origin-left items-center transition-transform duration-200 ease-out group-hover:scale-[1.04]">
             <Image
               src="/images/pmrglogo1.png"
               alt="PMRG Solutions Logo"
               width={260}
               height={80}
-              className={`w-auto object-contain drop-shadow-[0_0_12px_rgba(0,112,255,0.28)] transition-[height] duration-300 ease-out ${
-                scrolled ? "h-10 sm:h-11" : "h-16 sm:h-[72px]"
-              }`}
+              className="h-14 w-auto object-contain drop-shadow-[0_0_12px_rgba(0,112,255,0.28)] sm:h-[68px]"
               priority
             />
-          </motion.div>
+          </div>
         </Link>
 
         <nav className="hidden items-center gap-6 md:flex">

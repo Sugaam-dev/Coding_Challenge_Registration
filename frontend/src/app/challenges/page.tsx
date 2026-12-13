@@ -1,43 +1,24 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { TiltCard } from "@/components/ui/TiltCard";
-import { FALLBACK_CHALLENGES, FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
-import { Challenge, ChallengeCategory, EventConfig } from "@/types";
+import { EventErrorState, EventLoadingState } from "@/components/ui/EventFetchState";
+import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import { ArrowRight, Check, Search, X } from "lucide-react";
 
 const PAGE_SIZE = 9;
 
 export default function ChallengesPage() {
-  const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
-  const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
-  const [categories, setCategories] = useState<ChallengeCategory[]>([]);
+  const { data, isLoading, isError, refetch } = useCurrentEvent();
+  const event = data?.event;
+  const challenges = data?.challenges ?? [];
+  const categories = data?.categories ?? [];
   const [selectedCat, setSelectedCat] = useState<string>("all");
   const [query, setQuery] = useState<string>("");
   const [page, setPage] = useState<number>(1);
-
-  useEffect(() => {
-    const load = () => {
-      fetchCurrentEvent().then((d) => {
-        setEvent(d.event);
-        setChallenges(d.challenges);
-        setCategories(d.categories || []);
-      });
-    };
-    load();
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-    return () => {
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, []);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -82,14 +63,19 @@ export default function ChallengesPage() {
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">
-      <Navbar announcement={event.announcement_banner} />
-      <main className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+      <Navbar announcement={event?.announcement_banner} />
+      {isLoading ? (
+        <EventLoadingState message="Loading live problem tracks..." />
+      ) : isError || !event ? (
+        <EventErrorState onRetry={() => void refetch()} />
+      ) : (
+      <main className="mx-auto max-w-7xl px-4 py-14 sm:py-16 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div>
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#00D4FF]">
               {challenges.length} Real-World Challenges
             </span>
-            <h1 className="mt-2 text-4xl font-extrabold tracking-tight sm:text-5xl">
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-5xl">
               Problem Tracks
             </h1>
             <p className="mt-3 max-w-2xl text-base text-[#AAB4C8]">
@@ -266,6 +252,7 @@ export default function ChallengesPage() {
           </div>
         )}
       </main>
+      )}
       <Footer />
     </div>
   );

@@ -5,14 +5,15 @@ import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useAuth } from "@/hooks/useAuth";
+import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import { useToast } from "@/components/ui/ToastProvider";
 import { apiFetch, downloadProtectedFile } from "@/lib/api";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { OtpAuthInline } from "@/features/registration/OtpAuthInline";
 import { DashboardSubmissionsPanel } from "@/components/dashboard/DashboardSubmissionsPanel";
 import { DashboardAccountSecurityPanel } from "@/components/dashboard/DashboardAccountSecurityPanel";
-import { FALLBACK_EVENT, fetchCurrentEvent } from "@/services/eventService";
-import { EventConfig, PaymentRecord, Registration } from "@/types";
+import { getEventTimeline } from "@/services/eventService";
+import { PaymentRecord, Registration } from "@/types";
 import {
   AlertCircle,
   CheckCircle2,
@@ -47,8 +48,10 @@ function formatRemaining(dueIso: string | null | undefined, nowMs: number): stri
 
 export default function ParticipantDashboardPage() {
   const { user, isLoading, refetchUser, logout } = useAuth();
+  const { data: eventData, refetch: refetchEvent } = useCurrentEvent();
+  const event = eventData?.event;
+  const timeline = getEventTimeline(event);
   const toast = useToast();
-  const [event, setEvent] = useState<EventConfig>(FALLBACK_EVENT);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [selectedRegId, setSelectedRegId] = useState<string>("");
   const [showAccountPanel, setShowAccountPanel] = useState(false);
@@ -70,10 +73,6 @@ export default function ParticipantDashboardPage() {
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 30000);
     return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    fetchCurrentEvent().then((d) => setEvent(d.event));
   }, []);
 
   const loadRegistrations = (silent = false) => {
@@ -118,7 +117,7 @@ export default function ParticipantDashboardPage() {
       if (document.visibilityState === "visible") {
         lastDashSyncRef.current = Date.now();
         loadRegistrations(true);
-        fetchCurrentEvent().then((d) => setEvent(d.event));
+        void refetchEvent();
       }
     }, 30000);
     const onFocusOrVisible = () => {
@@ -127,7 +126,7 @@ export default function ParticipantDashboardPage() {
       if (now - lastDashSyncRef.current < 5000) return;
       lastDashSyncRef.current = now;
       loadRegistrations(true);
-      fetchCurrentEvent().then((d) => setEvent(d.event));
+      void refetchEvent();
     };
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
@@ -222,8 +221,8 @@ export default function ParticipantDashboardPage() {
 
   return (
     <div className="min-h-screen bg-[#080D1B] text-white">
-      <Navbar announcement={event.announcement_banner} />
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+      <Navbar announcement={event?.announcement_banner} />
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:py-12 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
         {isLoading ? (
           <div className="glass-panel rounded-2xl p-10 text-center text-sm text-[#AAB4C8]">
             Checking participant session...
@@ -261,11 +260,24 @@ export default function ParticipantDashboardPage() {
                   >
                     {registrations.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.registration_code} — {r.team_name || r.challenge_sector}
+                        {r.registration_code} — {r.challenge_sector}: {r.challenge_title} ({r.registration_status.replaceAll("_", " ")})
                       </option>
                     ))}
                   </select>
                 )}
+                {event?.is_registration_open &&
+                  registrations.filter((r) =>
+                    ["DRAFT", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING", "CONFIRMED"].includes(r.registration_status)
+                  ).length < (event?.max_challenges_per_participant ?? 1) && (
+                    <Link
+                      href="/register?new=1"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-3.5 py-2 text-xs font-bold text-white"
+                    >
+                      + Enter Another Challenge ({registrations.filter((r) =>
+                        ["DRAFT", "UNDER_REVIEW", "WAITLISTED", "PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING", "CONFIRMED"].includes(r.registration_status)
+                      ).length}/{event?.max_challenges_per_participant ?? 1})
+                    </Link>
+                  )}
                 <button
                   type="button"
                   onClick={() => setShowAccountPanel((v) => !v)}
@@ -306,7 +318,7 @@ export default function ParticipantDashboardPage() {
               <div className="glass-panel rounded-2xl p-8 text-center">
                 <h2 className="text-xl font-bold text-white">No Registration Found Yet</h2>
                 <p className="mt-2 text-sm text-[#AAB4C8]">
-                  Start or resume your registration for {event.name}.
+                  Start or resume your registration{event?.name ? ` for ${event.name}` : ""}.
                 </p>
                 <Link
                   href="/register"
@@ -317,6 +329,51 @@ export default function ParticipantDashboardPage() {
               </div>
             ) : (
               <>
+                {registrations.length > 1 && (
+                  <div className="glass-panel rounded-2xl p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold uppercase tracking-wider text-[#00D4FF]">
+                        Your Problem Track Entries ({registrations.length})
+                      </span>
+                      <span className="text-[#AAB4C8]">
+                        Switch tracks to manage separate payments, PDF invoices, and submissions
+                      </span>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {registrations.map((r) => {
+                        const isSel = r.id === primaryReg.id;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => setSelectedRegId(r.id)}
+                            className={`text-left rounded-xl border p-3 transition ${
+                              isSel
+                                ? "border-[#00D4FF] bg-[#00D4FF]/10"
+                                : "border-white/10 bg-[#080D1B]/70 hover:border-white/25"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-bold text-[#00D4FF]">
+                                {r.registration_code}
+                              </span>
+                              <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white">
+                                {r.registration_status.replaceAll("_", " ")}
+                              </span>
+                            </div>
+                            <p className="mt-1 truncate text-xs font-bold text-white">
+                              {r.challenge_sector}: {r.challenge_title}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[#AAB4C8]">
+                              {r.team_name || "Solo"} • Payment: {r.payment_status}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* 5-Stage Lifecycle Stepper */}
                 <div className="glass-panel rounded-2xl p-5">
                   <div className="grid gap-3 sm:grid-cols-5 text-xs">
@@ -727,10 +784,15 @@ export default function ParticipantDashboardPage() {
                       ) : (
                         primaryReg.payments?.map((p) => (
                           <div key={p.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
-                            <div className="flex justify-between font-bold text-white">
-                              <span>{p.order_id}</span>
-                              <span>{p.payment_status}</span>
+                            <div className="flex items-center justify-between gap-2 font-bold text-white">
+                              <span className="font-mono">{p.order_id}</span>
+                              <span className={p.payment_status === "SUCCESS" ? "text-emerald-300" : "text-amber-300"}>
+                                {p.payment_status}
+                              </span>
                             </div>
+                            <p className="mt-1 text-[11px] font-semibold text-[#00D4FF]">
+                              {p.payment_stage === "SELECTION" ? "Round 2 Selection Fee" : "Round 1 Entry Fee"} • {primaryReg.challenge_sector}: {primaryReg.challenge_title}
+                            </p>
                             <p className="mt-1 text-[#AAB4C8]">
                               Provider: {p.provider} • ₹{p.amount}
                               {p.transaction_id ? ` • Ref: ${p.transaction_id}` : ""}
@@ -744,47 +806,33 @@ export default function ParticipantDashboardPage() {
 
                 <DashboardSubmissionsPanel reg={primaryReg} onRefresh={loadRegistrations} />
 
-                {/* Submission Roadmap Architecture (Upcoming Milestones) */}
-                <div className="glass-panel rounded-2xl p-6">
-                  <h2 className="text-lg font-bold text-white">Challenge Submission Milestones</h2>
-                  <p className="mt-1 text-xs text-[#AAB4C8]">
-                    Submission windows open according to the official event schedule announced by PMRG Solutions.
-                  </p>
-                  <div className="mt-5 grid gap-4 md:grid-cols-3">
-                    {[
-                      {
-                        icon: FileText,
-                        title: "Round 1 — Problem Pitch",
-                        window: "Days 1–7 | Virtual",
-                        desc: "One-page proposal, intended users, prototype approach, and demo plan.",
-                      },
-                      {
-                        icon: Video,
-                        title: "Round 2 — Build & Test",
-                        window: "Days 8–24 | Virtual",
-                        desc: "Working prototype, setup notes, test results, and 3-minute demo video.",
-                      },
-                      {
-                        icon: CheckCircle2,
-                        title: "Round 3 — Finale & Jury",
-                        window: "Day 30 | In Person",
-                        desc: "Shortlisting status, 5-minute live demonstration, and judge feedback.",
-                      },
-                    ].map((m) => (
-                      <div key={m.title} className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
-                        <div className="flex items-center justify-between">
-                          <m.icon className="h-5 w-5 text-[#00D4FF]" />
-                          <span className="inline-flex items-center gap-1 rounded bg-white/5 px-2 py-0.5 text-[10px] text-[#AAB4C8]">
-                            <Clock className="h-3 w-3" /> Upcoming
-                          </span>
-                        </div>
-                        <h3 className="mt-3 text-sm font-bold text-white">{m.title}</h3>
-                        <p className="text-[11px] font-semibold text-[#4263FF]">{m.window}</p>
-                        <p className="mt-2 text-xs text-[#AAB4C8]">{m.desc}</p>
-                      </div>
-                    ))}
+                {/* Submission Roadmap Architecture (Live Event Timeline) */}
+                {timeline.length > 0 && (
+                  <div className="glass-panel rounded-2xl p-6">
+                    <h2 className="text-lg font-bold text-white">Challenge Submission Milestones</h2>
+                    <p className="mt-1 text-xs text-[#AAB4C8]">
+                      Submission windows open according to the official event schedule announced by {event?.organiser || "the organisers"}.
+                    </p>
+                    <div className="mt-5 grid gap-4 md:grid-cols-3">
+                      {timeline.map((m, idx) => {
+                        const StageIcon = idx === 0 ? FileText : idx === 1 ? Video : CheckCircle2;
+                        return (
+                          <div key={`${m.stage}-${idx}`} className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
+                            <div className="flex items-center justify-between">
+                              <StageIcon className="h-5 w-5 text-[#00D4FF]" />
+                              <span className="inline-flex items-center gap-1 rounded bg-white/5 px-2 py-0.5 text-[10px] text-[#AAB4C8]">
+                                <Clock className="h-3 w-3" /> {m.stage}
+                              </span>
+                            </div>
+                            <h3 className="mt-3 text-sm font-bold text-white">{m.title}</h3>
+                            <p className="text-[11px] font-semibold text-[#4263FF]">{m.window}</p>
+                            <p className="mt-2 text-xs text-[#AAB4C8]">{m.description}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             )}
           </div>
@@ -846,6 +894,9 @@ export default function ParticipantDashboardPage() {
                 <h3 className="mt-1 text-xl font-bold text-white">
                   Pay ₹{new Intl.NumberFormat("en-IN").format(payableNow)}
                 </h3>
+                <p className="mt-0.5 text-xs font-semibold text-white">
+                  {primaryReg.challenge_sector}: {primaryReg.challenge_title}
+                </p>
                 <p className="text-xs text-[#AAB4C8]">
                   Ref: {primaryReg.registration_code}
                   {checkoutOrder ? ` • Order: ${checkoutOrder.order_id}` : ""}
@@ -908,14 +959,16 @@ export default function ParticipantDashboardPage() {
                 <div className="space-y-3 rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-4">
                   <p className="text-xs font-bold text-white">Test Payment Simulator (Development Mode)</p>
                   <p className="text-[11px] text-[#AAB4C8]">
-                    Status: <strong className="text-white">{checkoutOrder.payment_status}</strong>
+                    Status: <strong className="text-white">{checkoutOrder.payment_status}</strong>. Cashfree Checkout activates automatically once{" "}
+                    <code className="text-cyan-300">PAYMENT_PROVIDER=cashfree</code> and API keys are set in{" "}
+                    <code className="text-cyan-300">.env</code>.
                   </p>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid gap-2.5 sm:grid-cols-3">
                     <button
                       type="button"
                       disabled={checkoutBusy}
                       onClick={() => simulateCheckout("success")}
-                      className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      className="rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
                     >
                       Simulate Success
                     </button>
@@ -923,9 +976,17 @@ export default function ParticipantDashboardPage() {
                       type="button"
                       disabled={checkoutBusy}
                       onClick={() => simulateCheckout("failed")}
-                      className="rounded-xl bg-rose-600/80 px-4 py-2.5 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50"
+                      className="rounded-xl bg-rose-600/80 px-3 py-2.5 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50"
                     >
                       Simulate Failed
+                    </button>
+                    <button
+                      type="button"
+                      disabled={checkoutBusy}
+                      onClick={() => simulateCheckout("cancelled")}
+                      className="rounded-xl border border-white/20 bg-white/5 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
+                    >
+                      Simulate Cancelled
                     </button>
                   </div>
                   {(checkoutOrder.payment_status === "FAILED" || checkoutOrder.payment_status === "CANCELLED") && (
