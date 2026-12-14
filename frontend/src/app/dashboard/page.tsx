@@ -63,10 +63,6 @@ export default function ParticipantDashboardPage() {
   const [loadingRegs, setLoadingRegs] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [willingBusy, setWillingBusy] = useState(false);
-  const setWillingError = (m: string | null) => { if (m) toast.error(m); };
-  const [declineModalOpen, setDeclineModalOpen] = useState(false);
-  const [declineNote, setDeclineNote] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutOrder, setCheckoutOrder] = useState<PaymentRecord | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -186,30 +182,6 @@ export default function ParticipantDashboardPage() {
         ? primaryReg.initial_fee_inr
         : primaryReg.total_amount)
     : 0;
-
-  const submitWillingness = async (willing: "YES" | "NO", note = "") => {
-    if (!primaryReg) return;
-    setWillingBusy(true);
-    setWillingError(null);
-    try {
-      const res = await apiFetch<{ registration: Registration }>(`/registrations/${primaryReg.id}/willingness`, {
-        method: "POST",
-        body: JSON.stringify({ willing, note }),
-      });
-      setRegistrations((prev) => prev.map((r) => (r.id === res.registration.id ? res.registration : r)));
-      setDeclineModalOpen(false);
-      setDeclineNote("");
-      toast.success(
-        willing === "YES"
-          ? "Seat priority confirmed! You are prioritized for the next payment batch."
-          : "Preference saved."
-      );
-    } catch (err) {
-      setWillingError((err as Error).message || "Unable to update fee willingness.");
-    } finally {
-      setWillingBusy(false);
-    }
-  };
 
   const openCheckoutModal = async () => {
     if (!primaryReg) return;
@@ -472,30 +444,25 @@ export default function ParticipantDashboardPage() {
                   </div>
                 )}
 
-                {/* 5-Stage Lifecycle Stepper */}
+                {/* 4-Stage Lifecycle Stepper */}
                 <div className="glass-panel rounded-2xl p-5">
-                  <div className="grid gap-3 sm:grid-cols-5 text-xs">
+                  <div className="grid gap-3 sm:grid-cols-4 text-xs">
                     {[
                       { label: "1. Applied", done: true },
                       {
-                        label: "2. Review",
+                        label: "2. Under Review",
                         done: ["PAYMENT_ELIGIBLE", "PENDING_PAYMENT", "PAYMENT_PROCESSING", "CONFIRMED"].includes(
                           primaryReg.registration_status
                         ),
                         active: primaryReg.registration_status === "UNDER_REVIEW" || primaryReg.registration_status === "WAITLISTED",
                       },
                       {
-                        label: "3. Seat Priority",
-                        done: primaryReg.willing_to_pay === "YES" || primaryReg.registration_status === "CONFIRMED",
-                        active: Boolean(primaryReg.willingness_requested_at) && primaryReg.willing_to_pay === "PENDING" && primaryReg.registration_status !== "REJECTED",
-                      },
-                      {
-                        label: "4. Payment Unlocked",
+                        label: "3. Payment Unlocked",
                         done: primaryReg.registration_status === "CONFIRMED",
                         active: primaryReg.payment_unlocked || primaryReg.registration_status === "PAYMENT_ELIGIBLE",
                       },
                       {
-                        label: "5. Confirmed & R1",
+                        label: "4. Confirmed & R1",
                         done: primaryReg.registration_status === "CONFIRMED",
                         active: false,
                       },
@@ -566,12 +533,11 @@ export default function ParticipantDashboardPage() {
                     </span>
                     <h2 className="mt-1 text-lg font-bold text-white">
                       {primaryReg.registration_type === "solo"
-                        ? "You are currently on the priority waitlist"
-                        : "Your team is currently on the priority waitlist"}
+                        ? "You are currently on the waitlist"
+                        : "Your team is currently on the waitlist"}
                     </h2>
                     <p className="mt-1 text-xs text-[#E2E8F0]">
-                      Confirming your fee willingness below helps organizers notify waitlisted{" "}
-                      {primaryReg.registration_type === "solo" ? "participants" : "teams"} immediately if seats open.
+                      You will be notified by email as soon as a seat opens and payment is unlocked.
                     </p>
                     {primaryReg.admin_decision_note && (
                       <p className="mt-1.5 text-xs text-amber-200">Organizer Note: {primaryReg.admin_decision_note}</p>
@@ -579,124 +545,22 @@ export default function ParticipantDashboardPage() {
                   </div>
                 )}
 
-                {/* Calm Under Review State (before Cohort Seat Priority invite) */}
-                {primaryReg.registration_status === "UNDER_REVIEW" &&
-                  !primaryReg.willingness_requested_at &&
-                  primaryReg.willing_to_pay === "PENDING" && (
-                  <div className="glass-panel rounded-2xl border border-white/15 p-6 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                          <Clock className="h-4 w-4" /> Application Under Review
-                        </span>
-                        <h2 className="mt-1 text-lg font-bold text-white">
-                          Your application is queued for cohort screening
-                        </h2>
-                        <p className="mt-1 text-xs text-[#AAB4C8]">
-                          No payment is due right now. When your cohort batch opens, shortlisted entries receive a{" "}
-                          <strong className="text-white">Cohort Seat Priority</strong> invite via email and right here before payment unlocks
-                          {" "}(Track Fee: <strong className="text-[#00D4FF]">₹{new Intl.NumberFormat("en-IN").format(payableNow)}</strong>
-                          {(primaryReg.initial_gst_inr ?? 0) > 0
-                            ? ` = Base ₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_base_fee_inr || 0)} + ${primaryReg.gst_rate_percent ?? 18}% GST ₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_gst_inr || 0)}`
-                            : ""}
-                          ).
-                        </p>
-                      </div>
-                      {isLeader && (
-                        <button
-                          type="button"
-                          disabled={willingBusy}
-                          onClick={() => submitWillingness("YES")}
-                          className="rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-4 py-2 text-xs font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/20 disabled:opacity-60"
-                        >
-                          {willingBusy ? "Saving..." : "Funding Ready? Pre-Confirm Seat Priority"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Prominent Cohort Seat Priority Card (shown once invited or already responded) */}
-                {(primaryReg.willingness_requested_at || primaryReg.willing_to_pay !== "PENDING") &&
-                  primaryReg.registration_status !== "CONFIRMED" &&
-                  primaryReg.registration_status !== "REJECTED" &&
-                  primaryReg.registration_status !== "PAYMENT_EXPIRED" && (
-                  <div className="glass-panel rounded-2xl p-6 border border-[#00D4FF]/40 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <span className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
-                          Cohort Seat Priority
-                        </span>
-                        <h2 className="mt-1 text-lg font-bold text-white">
-                          {primaryReg.willing_to_pay === "YES"
-                            ? `Seat Priority Confirmed (₹${new Intl.NumberFormat("en-IN").format(payableNow)} incl. GST)`
-                            : `Confirm Seat Priority for Upcoming Batch (₹${new Intl.NumberFormat("en-IN").format(payableNow)} incl. GST)`}
-                        </h2>
-                        <p className="mt-1 text-xs text-[#AAB4C8]">
-                          {(primaryReg.initial_gst_inr ?? 0) > 0
-                            ? `Fee breakdown: Base ₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_base_fee_inr || 0)} + ${primaryReg.gst_rate_percent ?? 18}% GST (₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_gst_inr || 0)}). `
-                            : ""}
-                          {primaryReg.registration_type === "solo"
-                            ? "Entries confirming seat priority are unlocked ahead of the general waitlist"
-                            : "Teams confirming seat priority are unlocked ahead of the general waitlist"}
-                          {(primaryReg.selection_fee_inr ?? 0) > 0
-                            ? ` (+ ₹${new Intl.NumberFormat("en-IN").format(primaryReg.selection_fee_inr!)} only if shortlisted for Round 2).`
-                            : "."}
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-bold ${
-                          primaryReg.willing_to_pay === "YES"
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : primaryReg.willing_to_pay === "NO"
-                              ? "bg-rose-500/20 text-rose-300"
-                              : "bg-[#00D4FF]/20 text-[#00D4FF]"
-                        }`}
-                      >
-                        {primaryReg.willing_to_pay === "YES"
-                          ? "Priority Confirmed"
-                          : primaryReg.willing_to_pay === "NO"
-                            ? "Skipped Batch"
-                            : "Action Invited"}
-                      </span>
-                    </div>
-
-                    {primaryReg.willing_to_pay === "NO" && primaryReg.willingness_note && (
-                      <p className="text-xs text-[#AAB4C8]">
-                        Your note: <span className="text-white">{primaryReg.willingness_note}</span>
-                      </p>
-                    )}
-
-                    {isLeader ? (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          disabled={willingBusy}
-                          onClick={() => submitWillingness("YES")}
-                          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-60"
-                        >
-                          {willingBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                          {primaryReg.willing_to_pay === "YES"
-                            ? `Seat Priority Confirmed (₹${new Intl.NumberFormat("en-IN").format(payableNow)})`
-                            : `Confirm Seat Priority (₹${new Intl.NumberFormat("en-IN").format(payableNow)})`}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={willingBusy}
-                          onClick={() => {
-                            setDeclineNote(primaryReg.willingness_note || "");
-                            setDeclineModalOpen(true);
-                          }}
-                          className="rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold text-[#AAB4C8] hover:text-white disabled:opacity-60"
-                        >
-                          Skip This Batch / Defer
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-[#AAB4C8]">
-                        Only the Team Leader (<strong className="text-white">{primaryReg.team_leader_email}</strong>) can confirm seat priority.
-                      </p>
-                    )}
+                {primaryReg.registration_status === "UNDER_REVIEW" && (
+                  <div className="glass-panel rounded-2xl border border-white/15 p-6 space-y-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+                      <Clock className="h-4 w-4" /> Application Under Review
+                    </span>
+                    <h2 className="text-lg font-bold text-white">
+                      Your application is being reviewed
+                    </h2>
+                    <p className="text-xs text-[#AAB4C8]">
+                      No payment is due right now. You will receive an email once your application is approved and payment is unlocked
+                      {" "}(Track Fee: <strong className="text-[#00D4FF]">₹{new Intl.NumberFormat("en-IN").format(payableNow)}</strong>
+                      {(primaryReg.initial_gst_inr ?? 0) > 0
+                        ? ` = Base ₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_base_fee_inr || 0)} + ${primaryReg.gst_rate_percent ?? 18}% GST ₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_gst_inr || 0)}`
+                        : ""}
+                      ).
+                    </p>
                   </div>
                 )}
 
@@ -953,51 +817,6 @@ export default function ParticipantDashboardPage() {
           </div>
         )}
       </main>
-      {/* Willingness Decline Modal */}
-      {declineModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="glass-panel w-full max-w-md rounded-2xl border border-white/15 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white">Skip This Batch / Defer</h3>
-              <button
-                type="button"
-                onClick={() => setDeclineModalOpen(false)}
-                className="text-[#AAB4C8] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-[#AAB4C8]">
-              Let our organizers know why your team is deferring right now (optional — e.g. awaiting college sponsorship or exam schedule). You can confirm seat priority anytime later.
-            </p>
-            <textarea
-              rows={3}
-              maxLength={500}
-              value={declineNote}
-              onChange={(e) => setDeclineNote(e.target.value)}
-              placeholder="Optional note for organizers (max 500 chars)..."
-              className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeclineModalOpen(false)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs text-[#AAB4C8]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={willingBusy}
-                onClick={() => submitWillingness("NO", declineNote)}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-              >
-                {willingBusy ? "Saving..." : "Submit Response"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* In-Dashboard Unlocked Payment Checkout Modal */}
       {checkoutOpen && primaryReg && (
