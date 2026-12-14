@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import PhoneInput from "react-phone-number-input";
+import "react-phone-number-input/style.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useAuth } from "@/hooks/useAuth";
@@ -55,6 +57,9 @@ export default function ParticipantDashboardPage() {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [selectedRegId, setSelectedRegId] = useState<string>("");
   const [showAccountPanel, setShowAccountPanel] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [savingQuickProfile, setSavingQuickProfile] = useState(false);
   const [loadingRegs, setLoadingRegs] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -74,6 +79,41 @@ export default function ParticipantDashboardPage() {
     const t = setInterval(() => setNowMs(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (user) {
+      setProfileName((prev) => prev || user.full_name || "");
+      setProfilePhone((prev) => prev || user.phone || "");
+    }
+  }, [user?.full_name, user?.phone]);
+
+  const handleSaveQuickProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = profileName.trim();
+    const cleanPhone = profilePhone.trim();
+    const digits = cleanPhone.replace(/\D/g, "");
+    if (cleanName.length < 2 || cleanName.length > 150) {
+      toast.error("Full name must be 2 to 150 characters.");
+      return;
+    }
+    if (!digits || digits.length < 8 || digits.length > 15) {
+      toast.error("Please enter a valid mobile number (8 to 15 digits with country code).");
+      return;
+    }
+    setSavingQuickProfile(true);
+    try {
+      await apiFetch("/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({ full_name: cleanName, phone: cleanPhone }),
+      });
+      toast.success("Participant profile completed!");
+      await refetchUser();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save profile.");
+    } finally {
+      setSavingQuickProfile(false);
+    }
+  };
 
   const loadRegistrations = (silent = false) => {
     if (!user) {
@@ -299,6 +339,64 @@ export default function ParticipantDashboardPage() {
               </div>
             </div>
 
+            {(!user.full_name?.trim() || !user.phone?.trim()) && (
+              <form
+                onSubmit={handleSaveQuickProfile}
+                noValidate
+                className="glass-panel rounded-2xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 p-5 sm:p-6 space-y-4"
+              >
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                    Complete Your Profile
+                  </p>
+                  <h2 className="mt-1 text-base font-bold text-white">
+                    Add your Full Name and Mobile Number to finish account setup
+                  </h2>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                  <div>
+                    <label className="mb-1 block text-[#AAB4C8]">Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={150}
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      placeholder="Aarav Sharma"
+                      className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[#AAB4C8]">Mobile Number *</label>
+                    <PhoneInput
+                      defaultCountry="IN"
+                      international
+                      countryCallingCodeEditable={false}
+                      limitMaxLength
+                      numberInputProps={{ maxLength: 18, required: true }}
+                      value={profilePhone || undefined}
+                      onChange={(val) => {
+                        if (val && val.replace(/\D/g, "").length > 15) return;
+                        setProfilePhone(val || "");
+                      }}
+                      placeholder="+91 98765 43210"
+                      className="pmrg-phone-input"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingQuickProfile}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  >
+                    {savingQuickProfile ? "Saving..." : "Save Profile"}
+                  </button>
+                </div>
+              </form>
+            )}
+
             {showAccountPanel && (
               <DashboardAccountSecurityPanel
                 user={user}
@@ -365,7 +463,7 @@ export default function ParticipantDashboardPage() {
                               {r.challenge_sector}: {r.challenge_title}
                             </p>
                             <p className="mt-0.5 text-[11px] text-[#AAB4C8]">
-                              {r.team_name || "Solo"} • Payment: {r.payment_status}
+                              {r.registration_type === "solo" ? "Individual (Solo)" : r.team_name || "Team"} • Payment: {r.payment_status}
                             </p>
                           </button>
                         );
@@ -432,7 +530,9 @@ export default function ParticipantDashboardPage() {
                       </span>
                       <h2 className="text-lg font-bold text-white">Your unlocked payment window closed without payment</h2>
                       <p className="text-xs text-[#E2E8F0]">
-                        Seat reservation expired automatically to keep cohort slots fair. If your squad is still ready to participate, reach out to request an extension.
+                        {primaryReg.registration_type === "solo"
+                          ? "Seat reservation expired automatically to keep cohort slots fair. If you are still ready to participate, reach out to request an extension."
+                          : "Seat reservation expired automatically to keep cohort slots fair. If your team is still ready to participate, reach out to request an extension."}
                       </p>
                       {primaryReg.admin_decision_note && (
                         <p className="text-xs text-rose-200">Organizer Note: {primaryReg.admin_decision_note}</p>
@@ -464,9 +564,14 @@ export default function ParticipantDashboardPage() {
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
                       <Clock className="h-4 w-4" /> Waitlisted
                     </span>
-                    <h2 className="mt-1 text-lg font-bold text-white">Your squad is currently on the priority waitlist</h2>
+                    <h2 className="mt-1 text-lg font-bold text-white">
+                      {primaryReg.registration_type === "solo"
+                        ? "You are currently on the priority waitlist"
+                        : "Your team is currently on the priority waitlist"}
+                    </h2>
                     <p className="mt-1 text-xs text-[#E2E8F0]">
-                      Confirming your fee willingness below helps organizers notify waitlisted teams immediately if seats open.
+                      Confirming your fee willingness below helps organizers notify waitlisted{" "}
+                      {primaryReg.registration_type === "solo" ? "participants" : "teams"} immediately if seats open.
                     </p>
                     {primaryReg.admin_decision_note && (
                       <p className="mt-1.5 text-xs text-amber-200">Organizer Note: {primaryReg.admin_decision_note}</p>
@@ -488,7 +593,7 @@ export default function ParticipantDashboardPage() {
                           Your application is queued for cohort screening
                         </h2>
                         <p className="mt-1 text-xs text-[#AAB4C8]">
-                          No payment is due right now. When your cohort batch opens, shortlisted teams receive a{" "}
+                          No payment is due right now. When your cohort batch opens, shortlisted entries receive a{" "}
                           <strong className="text-white">Cohort Seat Priority</strong> invite via email and right here before payment unlocks
                           {" "}(Track Fee: <strong className="text-[#00D4FF]">₹{new Intl.NumberFormat("en-IN").format(payableNow)}</strong>
                           {(primaryReg.initial_gst_inr ?? 0) > 0
@@ -531,7 +636,9 @@ export default function ParticipantDashboardPage() {
                           {(primaryReg.initial_gst_inr ?? 0) > 0
                             ? `Fee breakdown: Base ₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_base_fee_inr || 0)} + ${primaryReg.gst_rate_percent ?? 18}% GST (₹${new Intl.NumberFormat("en-IN").format(primaryReg.initial_gst_inr || 0)}). `
                             : ""}
-                          Squads confirming seat priority are unlocked ahead of the general waitlist
+                          {primaryReg.registration_type === "solo"
+                            ? "Entries confirming seat priority are unlocked ahead of the general waitlist"
+                            : "Teams confirming seat priority are unlocked ahead of the general waitlist"}
                           {(primaryReg.selection_fee_inr ?? 0) > 0
                             ? ` (+ ₹${new Intl.NumberFormat("en-IN").format(primaryReg.selection_fee_inr!)} only if shortlisted for Round 2).`
                             : "."}
@@ -744,10 +851,14 @@ export default function ParticipantDashboardPage() {
                     <div className="flex items-center justify-between mb-4">
                       <h2 className="flex items-center gap-2 text-lg font-bold text-white">
                         <Users className="h-5 w-5 text-[#00D4FF]" />
-                        Team Members ({primaryReg.team_name || "Solo"})
+                        {primaryReg.registration_type === "solo"
+                          ? "Participant Profile (Individual)"
+                          : `Team Members (${primaryReg.team_name || "Team"})`}
                       </h2>
                       <span className="text-xs uppercase text-[#AAB4C8]">
-                        {primaryReg.registration_type.replace("_", " ")}
+                        {primaryReg.registration_type === "solo"
+                          ? "Individual (Solo)"
+                          : primaryReg.registration_type.replace("_", " ")}
                       </span>
                     </div>
                     <div className="divide-y divide-white/10 text-sm">
@@ -758,7 +869,7 @@ export default function ParticipantDashboardPage() {
                               {m.full_name}{" "}
                               {m.is_team_leader && (
                                 <span className="ml-1.5 rounded bg-[#4263FF]/30 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
-                                  LEADER
+                                  {primaryReg.registration_type === "solo" ? "INDIVIDUAL" : "LEADER"}
                                 </span>
                               )}
                             </p>
@@ -804,7 +915,11 @@ export default function ParticipantDashboardPage() {
                   </div>
                 </div>
 
-                <DashboardSubmissionsPanel reg={primaryReg} onRefresh={loadRegistrations} />
+                <DashboardSubmissionsPanel
+                  reg={primaryReg}
+                  challenge={(eventData?.challenges || []).find((c) => c.slug === primaryReg.challenge_slug)}
+                  onRefresh={loadRegistrations}
+                />
 
                 {/* Submission Roadmap Architecture (Live Event Timeline) */}
                 {timeline.length > 0 && (
@@ -929,7 +1044,10 @@ export default function ParticipantDashboardPage() {
                       setCheckoutBusy(true);
                       setCheckoutError(null);
                       try {
-                        const cfRes = await launchCashfreeCheckout(checkoutOrder.provider_session_id!);
+                        const cfRes = await launchCashfreeCheckout(
+                          checkoutOrder.provider_session_id!,
+                          checkoutOrder.provider_env
+                        );
                         if (!cfRes.completed && cfRes.error) {
                           setCheckoutError(cfRes.error);
                         }
@@ -955,9 +1073,9 @@ export default function ParticipantDashboardPage() {
                     {checkoutBusy ? "Verifying Payment..." : "Pay Now via Cashfree"}
                   </button>
                 </div>
-              ) : IS_DEV_MODE ? (
+              ) : checkoutOrder.provider === "dummy" || (!checkoutOrder.provider && IS_DEV_MODE) ? (
                 <div className="space-y-3 rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-4">
-                  <p className="text-xs font-bold text-white">Test Payment Simulator (Development Mode)</p>
+                  <p className="text-xs font-bold text-white">Test Payment Simulator</p>
                   <p className="text-[11px] text-[#AAB4C8]">
                     Status: <strong className="text-white">{checkoutOrder.payment_status}</strong>. Cashfree Checkout activates automatically once{" "}
                     <code className="text-cyan-300">PAYMENT_PROVIDER=cashfree</code> and API keys are set in{" "}

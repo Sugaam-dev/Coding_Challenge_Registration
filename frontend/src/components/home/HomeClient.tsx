@@ -147,11 +147,11 @@ export function HomeClient() {
           >
             <div className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-full border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-[#00D4FF] sm:px-3.5 sm:text-xs">
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{event.organiser} • All-India Innovation Challenge</span>
+              <span className="truncate">{event.organiser} • {event.name}</span>
             </div>
 
             <h1 className="mt-5 font-[family-name:var(--font-manrope)] text-3xl font-extrabold tracking-tight text-white sm:mt-6 sm:text-5xl lg:text-6xl xl:text-7xl">
-              CODE FOR <span className="text-gradient">SOCIETY.</span>
+              ALL-INDIA INNOVATION <span className="text-gradient">CODE CHALLENGE.</span>
             </h1>
 
             <p className="mt-4 text-lg font-semibold text-[#00D4FF] sm:text-xl">
@@ -159,7 +159,7 @@ export function HomeClient() {
             </p>
 
             <p className="mt-4 max-w-xl text-base leading-relaxed text-[#AAB4C8]">
-              An All-India Innovation Challenge where technology meets real-world impact. Choose a challenge,
+              An All-India Innovation Code Challenge where technology meets real-world impact. Choose a challenge,
               build a solution, and create something that matters.
             </p>
 

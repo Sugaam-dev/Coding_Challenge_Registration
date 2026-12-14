@@ -38,16 +38,19 @@ function loadCashfreeScript(): Promise<void> {
   return cashfreeLoadPromise;
 }
 
-export async function launchCashfreeCheckout(paymentSessionId: string): Promise<{ completed: boolean; error?: string }> {
+export async function launchCashfreeCheckout(
+  paymentSessionId: string,
+  providerEnv?: string
+): Promise<{ completed: boolean; error?: string }> {
   await loadCashfreeScript();
   if (!window.Cashfree) {
     throw new Error("Cashfree Checkout SDK failed to initialize.");
   }
-  const explicitEnv = (process.env.NEXT_PUBLIC_CASHFREE_ENV || "").trim().toLowerCase();
+  const explicitEnv = (providerEnv || process.env.NEXT_PUBLIC_CASHFREE_ENV || "").trim().toLowerCase();
   const mode: "sandbox" | "production" =
     explicitEnv === "sandbox"
       ? "sandbox"
-      : explicitEnv === "production" || process.env.NEXT_PUBLIC_APP_ENV === "production"
+      : explicitEnv === "production" || explicitEnv === "prod" || process.env.NEXT_PUBLIC_APP_ENV === "production"
         ? "production"
         : "sandbox";
 

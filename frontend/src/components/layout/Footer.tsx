@@ -26,7 +26,7 @@ export function Footer() {
                 className="h-14 w-auto object-contain drop-shadow-[0_0_12px_rgba(0,112,255,0.25)] transition-transform duration-300 hover:scale-105 sm:h-16"
               />
               <p className="mt-2 bg-gradient-to-r from-[#4DA3FF] via-[#0070FF] to-[#60A5FA] bg-clip-text text-xs font-semibold tracking-[0.18em] text-transparent uppercase">
-                Code for Society Challenge
+                {ev?.name || "All-India Innovation Code Challenge"}
               </p>
             </div>
             <p className="mt-4 max-w-md text-sm leading-relaxed text-[#AAB4C8]">

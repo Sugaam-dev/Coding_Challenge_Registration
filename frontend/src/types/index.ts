@@ -203,6 +203,23 @@ export interface ChallengeDemoScenario {
   steps: string[];
 }
 
+export interface ChallengeRubricCriterion {
+  criterion: string;
+  weight_percent: number;
+  description: string;
+}
+
+export interface ChallengeSampleInput {
+  label: string;
+  example: string;
+}
+
+export interface ChallengeSubmissionGuide {
+  round1_checklist?: string[];
+  round2_checklist?: string[];
+  tech_rules?: string;
+}
+
 export interface Challenge {
   id: string;
   event_id: string;
@@ -221,6 +238,9 @@ export interface Challenge {
   expected_social_impact: string;
   important_notes?: string | null;
   deliverables: string[];
+  judging_rubric?: ChallengeRubricCriterion[];
+  sample_test_inputs?: ChallengeSampleInput[];
+  submission_guide?: ChallengeSubmissionGuide;
   accent_color: string;
   sort_order: number;
   is_active?: boolean;
@@ -296,6 +316,7 @@ export interface PaymentRecord {
   amount: number;
   currency: string;
   provider: string;
+  provider_env?: string;
   payment_stage?: "INITIAL" | "SELECTION";
   payment_status: "CREATED" | "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "EXPIRED" | "REFUNDED";
   provider_reference?: string;

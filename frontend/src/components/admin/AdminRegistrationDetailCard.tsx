@@ -288,7 +288,7 @@ export function AdminRegistrationDetailCard({
                       {p.full_name}{" "}
                       {p.is_team_leader ? (
                         <span className="ml-1 rounded bg-[#00D4FF]/20 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
-                          TEAM LEADER
+                          {reg.registration_type === "solo" ? "INDIVIDUAL" : "TEAM LEADER"}
                         </span>
                       ) : (
                         <span className="ml-1 rounded bg-white/10 px-2 py-0.5 text-[10px] text-[#AAB4C8]">
@@ -300,15 +300,15 @@ export function AdminRegistrationDetailCard({
                   </div>
                 </div>
 
-                <div className="grid gap-1.5 text-[#D8E2F8]">
-                  <p className="flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-[#00D4FF]" /> {p.email}
+                <div className="grid gap-1.5 text-[#D8E2F8] break-words">
+                  <p className="flex items-center gap-1.5 break-all">
+                    <Mail className="h-3.5 w-3.5 shrink-0 text-[#00D4FF]" /> {p.email}
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-[#00D4FF]" /> {p.phone || "—"}
+                    <Phone className="h-3.5 w-3.5 shrink-0 text-[#00D4FF]" /> {p.phone || "—"}
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <MapPin className="h-3.5 w-3.5 text-[#00D4FF]" />
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-[#00D4FF]" />
                     {[p.city, p.state, p.country].filter(Boolean).join(", ")}
                   </p>
                 </div>

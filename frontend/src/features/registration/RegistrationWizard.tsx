@@ -132,22 +132,38 @@ export function RegistrationWizard() {
     }
   }, [step]);
 
+  const activeTiers = useMemo(() => getActiveRegistrationTiers(event), [event]);
+  const selectedTier = useMemo(
+    () => activeTiers.find((t) => t.code === regType) || activeTiers[0],
+    [activeTiers, regType]
+  );
+  const isSoloTier = (selectedTier?.team_size ?? 1) === 1;
+
   const approvalRequired = event?.payment_approval_required ?? true;
   const stepLabels = useMemo(
     () =>
       approvalRequired
         ? [
             "Challenge",
-            "Team & Tier",
-            "Team Leader",
+            isSoloTier ? "Participation Tier" : "Team & Tier",
+            isSoloTier ? "Participant Details" : "Team Leader",
             "Team Members",
-            "Team Info",
+            isSoloTier ? "Technical Profile" : "Team Info",
             "Review & Intent",
             "Payment Gate",
             "Application Status",
           ]
-        : STEP_LABELS,
-    [approvalRequired]
+        : [
+            "Challenge",
+            isSoloTier ? "Participation Tier" : STEP_LABELS[1],
+            isSoloTier ? "Participant Details" : STEP_LABELS[2],
+            STEP_LABELS[3],
+            isSoloTier ? "Technical Profile" : STEP_LABELS[4],
+            STEP_LABELS[5],
+            STEP_LABELS[6],
+            STEP_LABELS[7],
+          ],
+    [approvalRequired, isSoloTier]
   );
 
   // Sync URL pre-selections and live defaults once event data arrives
@@ -159,7 +175,6 @@ export function RegistrationWizard() {
     if (ch) setChallengeSlug(ch);
   }, [searchParams]);
 
-  const activeTiers = useMemo(() => getActiveRegistrationTiers(event), [event]);
   const maxChallenges = Math.max(1, event?.max_challenges_per_participant ?? 1);
   const activeUserRegs = useMemo(
     () =>
@@ -189,12 +204,6 @@ export function RegistrationWizard() {
       setRegType(activeTiers[0].code);
     }
   }, [activeTiers, regType]);
-
-  const selectedTier = useMemo(
-    () => activeTiers.find((t) => t.code === regType) || activeTiers[0],
-    [activeTiers, regType]
-  );
-  const isSoloTier = (selectedTier?.team_size ?? 1) === 1;
 
   // Adjust team member slots when selected tier changes
   useEffect(() => {
@@ -546,7 +555,10 @@ export function RegistrationWizard() {
         body: JSON.stringify({
           registration_type: regType,
           challenge_slug: challengeSlug,
-          team_info: teamInfo,
+          team_info: {
+            ...teamInfo,
+            team_name: isSoloTier ? "" : teamInfo.team_name,
+          },
           participants,
           payment_readiness: paymentReadiness,
           fee_commitment_accepted: feeCommitmentAccepted,
@@ -822,7 +834,7 @@ export function RegistrationWizard() {
               <div>
                 <h1 className="text-2xl font-bold sm:text-3xl">Select Your Challenge</h1>
                 <p className="mt-1 text-sm text-[#AAB4C8]">
-                  Choose the societal challenge track your team wants to solve.
+                  Choose the societal challenge track you or your team wants to solve.
                 </p>
               </div>
               {categories.length > 0 && (
@@ -923,11 +935,11 @@ export function RegistrationWizard() {
           {step === 2 && (
             <div className="space-y-6">
               <div>
-                <h1 className="text-2xl font-bold sm:text-3xl">Select Team Size &amp; Participation Tier</h1>
+                <h1 className="text-2xl font-bold sm:text-3xl">Select Participation Type &amp; Tier</h1>
                 <p className="mt-1 text-sm text-[#AAB4C8]">
                   {approvalRequired
-                    ? "Submit your application free today (₹0 upfront). Tier fees apply only if your team is selected & payment is unlocked."
-                    : "Consolidated fee paid once by the Team Leader. Open to students and working professionals across India."}
+                    ? "Submit your application free today (₹0 upfront). Tier fees apply only if your entry is selected & payment is unlocked."
+                    : "Consolidated fee paid once by the primary participant or Team Leader. Open to students and working professionals across India."}
                 </p>
               </div>
               <div className="grid gap-5 md:grid-cols-3">
@@ -978,11 +990,13 @@ export function RegistrationWizard() {
             </div>
           )}
 
-          {/* STEP 3 — TEAM LEADER DETAILS */}
+          {/* STEP 3 — PARTICIPANT / TEAM LEADER DETAILS */}
           {step === 3 && (
             <div className="space-y-6">
               <div>
-                <h1 className="text-2xl font-bold sm:text-3xl">Team Leader Details</h1>
+                <h1 className="text-2xl font-bold sm:text-3xl">
+                  {isSoloTier ? "Participant Details" : "Team Leader Details"}
+                </h1>
                 <p className="mt-1 text-sm text-[#AAB4C8]">
                   Verify your email to enable secure draft saving and consolidated payment checkout.
                 </p>
@@ -1001,7 +1015,9 @@ export function RegistrationWizard() {
               ) : (
                 <div className="glass-panel rounded-2xl p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
-                    <span>Verified Leader Email: <strong>{user.email}</strong></span>
+                    <span>
+                      {isSoloTier ? "Verified Participant Email:" : "Verified Leader Email:"} <strong>{user.email}</strong>
+                    </span>
                     <ShieldCheck className="h-4 w-4 text-emerald-400" />
                   </div>
                   <ParticipantFormFields
@@ -1009,7 +1025,7 @@ export function RegistrationWizard() {
                     onChange={setLeader}
                     errors={fieldErrors.leader || {}}
                     lockEmail={true}
-                    labelPrefix="Leader "
+                    labelPrefix={isSoloTier ? "" : "Leader "}
                   />
                 </div>
               )}
@@ -1056,40 +1072,44 @@ export function RegistrationWizard() {
             </div>
           )}
 
-          {/* STEP 5 — TEAM INFORMATION */}
+          {/* STEP 5 — TEAM / TECHNICAL PROFILE */}
           {step === 5 && (
             <div className="space-y-6">
               <div>
-                <h1 className="text-2xl font-bold sm:text-3xl">Team & Technical Profile</h1>
+                <h1 className="text-2xl font-bold sm:text-3xl">
+                  {isSoloTier ? "Technical Profile & Solution Plan" : "Team & Technical Profile"}
+                </h1>
                 <p className="mt-1 text-sm text-[#AAB4C8]">
                   Tell us about your technical stack. AI is optional—any engineering stack is welcome.
                 </p>
               </div>
 
               <div className="glass-panel rounded-2xl p-6 space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-[#AAB4C8]">
-                    Team Name {isSoloTier ? "(optional)" : "*"}
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={150}
-                    value={teamInfo.team_name}
-                    onChange={(e) => {
-                      setTeamInfo({ ...teamInfo, team_name: e.target.value });
-                      if (fieldErrors.team?.team_name) {
-                        setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, team_name: "" } });
-                      }
-                    }}
-                    placeholder={isSoloTier ? "Optional handle or team name (max 150 chars)" : "e.g. CivicStack (2–150 chars)"}
-                    className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
-                      fieldErrors.team?.team_name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
-                    }`}
-                  />
-                  {fieldErrors.team?.team_name && (
-                    <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.team_name}</p>
-                  )}
-                </div>
+                {!isSoloTier && (
+                  <div>
+                    <label className="block text-xs font-medium text-[#AAB4C8]">
+                      Team Name *
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={150}
+                      value={teamInfo.team_name}
+                      onChange={(e) => {
+                        setTeamInfo({ ...teamInfo, team_name: e.target.value });
+                        if (fieldErrors.team?.team_name) {
+                          setFieldErrors({ ...fieldErrors, team: { ...fieldErrors.team, team_name: "" } });
+                        }
+                      }}
+                      placeholder="e.g. CivicStack (2–150 chars)"
+                      className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
+                        fieldErrors.team?.team_name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"
+                      }`}
+                    />
+                    {fieldErrors.team?.team_name && (
+                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.team.team_name}</p>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -1240,7 +1260,11 @@ export function RegistrationWizard() {
                         });
                       }
                     }}
-                    placeholder="Briefly describe the architecture or prototype plan your team intends to build for the selected problem (40–2,000 chars)..."
+                    placeholder={
+                      isSoloTier
+                        ? "Briefly describe the architecture or prototype plan you intend to build for the selected problem (40–2,000 chars)..."
+                        : "Briefly describe the architecture or prototype plan your team intends to build for the selected problem (40–2,000 chars)..."
+                    }
                     className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white focus:border-[#00D4FF] focus:outline-none ${
                       fieldErrors.team?.technical_interests ||
                       (teamInfo.technical_interests || "").trim().length > SOLUTION_APPROACH_MAX_CHARS
@@ -1290,13 +1314,20 @@ export function RegistrationWizard() {
 
                 <div className="glass-panel rounded-2xl p-5 space-y-2 text-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase text-[#00D4FF]">Team & Payable Fee</span>
+                    <span className="text-xs font-bold uppercase text-[#00D4FF]">
+                      {isSoloTier ? "Participant & Payable Fee" : "Team & Payable Fee"}
+                    </span>
                     <button onClick={() => setStep(5)} className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white">
                       <Edit3 className="h-3 w-3" /> Edit
                     </button>
                   </div>
-                  <p className="text-[#AAB4C8]">Team Name: <strong className="text-white">{teamInfo.team_name || leader.full_name}</strong></p>
-                  <p className="text-[#AAB4C8]">Team Leader: <strong className="text-white">{leader.full_name} ({leader.email})</strong></p>
+                  {!isSoloTier && (
+                    <p className="text-[#AAB4C8]">Team Name: <strong className="text-white">{teamInfo.team_name || leader.full_name}</strong></p>
+                  )}
+                  <p className="text-[#AAB4C8]">
+                    {isSoloTier ? "Participant:" : "Team Leader:"}{" "}
+                    <strong className="text-white">{leader.full_name} ({leader.email})</strong>
+                  </p>
                   <div className="pt-1">
                     <p className="text-xl font-extrabold text-[#00D4FF]">
                       Total Payable: ₹{formatINR(feeBreakdown.initTotal)}
@@ -1312,12 +1343,14 @@ export function RegistrationWizard() {
 
               <div className="glass-panel rounded-2xl p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-bold uppercase text-[#00D4FF]">Participants ({1 + members.length})</span>
+                  <span className="text-xs font-bold uppercase text-[#00D4FF]">
+                    {isSoloTier ? "Participant Profile" : `Participants (${1 + members.length})`}
+                  </span>
                   <button
                     onClick={() => setStep(isSoloTier ? 3 : 4)}
                     className="inline-flex items-center gap-1 text-xs text-[#AAB4C8] hover:text-white"
                   >
-                    <Edit3 className="h-3 w-3" /> Edit Members
+                    <Edit3 className="h-3 w-3" /> {isSoloTier ? "Edit Profile" : "Edit Members"}
                   </button>
                 </div>
                 <div className="divide-y divide-white/10 text-sm">
@@ -1327,7 +1360,7 @@ export function RegistrationWizard() {
                         <span className="font-semibold text-white">{p.full_name}</span>
                         {i === 0 && (
                           <span className="ml-2 rounded bg-[#4263FF]/30 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
-                            LEADER
+                            {isSoloTier ? "INDIVIDUAL" : "LEADER"}
                           </span>
                         )}
                         <p className="text-xs text-[#AAB4C8]">{p.email} • {p.phone}</p>
@@ -1357,12 +1390,14 @@ export function RegistrationWizard() {
                 </div>
 
                 <div>
-                  <p className="mb-2 text-xs font-semibold text-white">How will your squad cover the fee if unlocked?</p>
+                  <p className="mb-2 text-xs font-semibold text-white">
+                    {isSoloTier ? "How will you cover the fee if unlocked?" : "How will your team cover the fee if unlocked?"}
+                  </p>
                   <div className="grid gap-2.5 sm:grid-cols-3">
                     {[
                       {
                         val: "SELF_OR_TEAM" as const,
-                        title: "Self / Team Funded",
+                        title: isSoloTier ? "Self Funded" : "Self / Team Funded",
                         sub: "Ready to pay directly via UPI, Card, or NetBanking when unlocked.",
                       },
                       {
@@ -1609,7 +1644,10 @@ export function RegistrationWizard() {
                         setSubmitting(true);
                         setGlobalError(null);
                         try {
-                          const cfRes = await launchCashfreeCheckout(activePayment.provider_session_id!);
+                          const cfRes = await launchCashfreeCheckout(
+                            activePayment.provider_session_id!,
+                            activePayment.provider_env
+                          );
                           if (!cfRes.completed && cfRes.error) {
                             setGlobalError(cfRes.error);
                           }
@@ -1639,14 +1677,14 @@ export function RegistrationWizard() {
                       {submitting ? "Verifying Payment..." : "Pay Now via Cashfree"}
                     </button>
                   </div>
-                ) : IS_DEV_MODE ? (
+                ) : activePayment.provider === "dummy" || (!activePayment.provider && IS_DEV_MODE) ? (
                   <div className="mt-6 rounded-2xl border border-[#4263FF]/40 bg-[#4263FF]/10 p-5">
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                       <CreditCard className="h-4 w-4 text-[#00D4FF]" />
-                      Test Payment Simulator (Development Mode)
+                      Test Payment Simulator
                     </div>
                     <p className="mt-1 text-xs text-[#AAB4C8]">
-                      Simulate a payment outcome to test registration confirmation. Disabled in production — Cashfree Checkout activates automatically once{" "}
+                      Simulate a payment outcome to verify registration confirmation end-to-end. Cashfree Checkout activates automatically once{" "}
                       <code className="text-cyan-300">PAYMENT_PROVIDER=cashfree</code> and API keys are set in{" "}
                       <code className="text-cyan-300">.env</code>.
                     </p>
@@ -1716,7 +1754,9 @@ export function RegistrationWizard() {
                     </span>
                     <h1 className="mt-3 text-3xl font-extrabold text-white">Registration Confirmed!</h1>
                     <p className="mt-1 text-sm text-[#AAB4C8]">
-                      Your squad is officially registered for {event.name}.
+                      {pendingReg.registration_type === "solo"
+                        ? `You are officially registered for ${event.name}.`
+                        : `Your team is officially registered for ${event.name}.`}
                     </p>
                   </div>
                   <div className="rounded-xl border border-[#00D4FF]/40 bg-[#080D1B] p-4 text-right">
@@ -1743,8 +1783,14 @@ export function RegistrationWizard() {
                     <p className="mt-1 font-bold text-white">{pendingReg.challenge_sector}: {pendingReg.challenge_title}</p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-                    <p className="text-xs text-[#AAB4C8]">Team / Type</p>
-                    <p className="mt-1 font-bold text-white">{pendingReg.team_name || "Solo"} ({pendingReg.team_size} member{pendingReg.team_size > 1 ? "s" : ""})</p>
+                    <p className="text-xs text-[#AAB4C8]">
+                      {pendingReg.registration_type === "solo" ? "Participation Tier" : "Team / Type"}
+                    </p>
+                    <p className="mt-1 font-bold text-white">
+                      {pendingReg.registration_type === "solo"
+                        ? "Individual (Solo)"
+                        : `${pendingReg.team_name || "Team"} (${pendingReg.team_size} member${pendingReg.team_size > 1 ? "s" : ""})`}
+                    </p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-4">
                     <p className="text-xs text-[#AAB4C8]">Amount Paid</p>
@@ -1793,7 +1839,9 @@ export function RegistrationWizard() {
                     </span>
                     <h1 className="mt-3 text-3xl font-extrabold text-white">Application Received!</h1>
                     <p className="mt-1 text-sm text-[#AAB4C8]">
-                      Your squad application for {event.name} is saved and queued for organizer review.
+                      {pendingReg.registration_type === "solo"
+                        ? `Your individual application for ${event.name} is saved and queued for organizer review.`
+                        : `Your team application for ${event.name} is saved and queued for organizer review.`}
                     </p>
                   </div>
                   <div className="rounded-xl border border-[#00D4FF]/40 bg-[#080D1B] p-4 text-right">
@@ -1820,8 +1868,14 @@ export function RegistrationWizard() {
                     <p className="mt-1 font-bold text-white">{pendingReg.challenge_sector}: {pendingReg.challenge_title}</p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-                    <p className="text-xs text-[#AAB4C8]">Squad</p>
-                    <p className="mt-1 font-bold text-white">{pendingReg.team_name || "Solo"} ({pendingReg.team_size} member{pendingReg.team_size > 1 ? "s" : ""})</p>
+                    <p className="text-xs text-[#AAB4C8]">
+                      {pendingReg.registration_type === "solo" ? "Participation Tier" : "Team"}
+                    </p>
+                    <p className="mt-1 font-bold text-white">
+                      {pendingReg.registration_type === "solo"
+                        ? "Individual (Solo)"
+                        : `${pendingReg.team_name || "Team"} (${pendingReg.team_size} member${pendingReg.team_size > 1 ? "s" : ""})`}
+                    </p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-4">
                     <p className="text-xs text-[#AAB4C8]">Track Fee (If Unlocked)</p>
@@ -1838,8 +1892,22 @@ export function RegistrationWizard() {
 
                 <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-5 space-y-2.5 text-xs text-[#AAB4C8]">
                   <p className="font-bold uppercase tracking-wider text-white">What Happens Next</p>
-                  <p>1. Your team leader and members receive an acknowledgement email with reference <strong className="text-white">{pendingReg.registration_code}</strong>.</p>
-                  <p>2. Shortlisted teams receive a Cohort Seat Priority invite via email and Dashboard before payment opens.</p>
+                  <p>
+                    {pendingReg.registration_type === "solo" ? (
+                      <>
+                        1. You will receive an acknowledgement email with reference{" "}
+                        <strong className="text-white">{pendingReg.registration_code}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        1. Your team leader and members receive an acknowledgement email with reference{" "}
+                        <strong className="text-white">{pendingReg.registration_code}</strong>.
+                      </>
+                    )}
+                  </p>
+                  <p>
+                    2. Shortlisted {pendingReg.registration_type === "solo" ? "entries" : "teams"} receive a Cohort Seat Priority invite via email and Dashboard before payment opens.
+                  </p>
                   <p>3. Once your cohort payment window is unlocked, complete checkout in your Dashboard within the deadline to confirm your seat and unlock Round 1 submissions.</p>
                   {pendingReg.team_size > 1 && (
                     <p className="text-[#00D4FF]">

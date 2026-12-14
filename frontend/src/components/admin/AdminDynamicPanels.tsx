@@ -11,6 +11,7 @@ import {
   NotificationRecord,
   Submission,
 } from "@/types";
+import { ChallengeCollectionsManager } from "./ChallengePointEditors";
 import { Award, CheckCircle2, Mail, MessageSquare, Plus, Shield, Trash2 } from "lucide-react";
 
 interface ChallengesPanelProps {
@@ -30,12 +31,10 @@ const EMPTY_CHALLENGE = {
   short_summary: "",
   problem_statement: "",
   expected_social_impact: "",
+  important_notes: "",
   accent_color: "#00D4FF",
   sort_order: 5,
   is_active: true,
-  what_to_build_text: "",
-  expected_features_text: "",
-  deliverables_text: "",
 };
 
 export function AdminChallengesPanel({
@@ -75,12 +74,10 @@ export function AdminChallengesPanel({
       short_summary: ch.short_summary,
       problem_statement: ch.problem_statement,
       expected_social_impact: ch.expected_social_impact,
+      important_notes: ch.important_notes || "",
       accent_color: ch.accent_color || "#00D4FF",
       sort_order: ch.sort_order || 1,
       is_active: ch.is_active !== false,
-      what_to_build_text: (ch.what_to_build || []).join("\n"),
-      expected_features_text: (ch.expected_features || []).join("\n"),
-      deliverables_text: (ch.deliverables || []).join("\n"),
     });
     setMsg(null);
   };
@@ -132,12 +129,6 @@ export function AdminChallengesPanel({
     }
   };
 
-  const splitLines = (v: string) =>
-    v
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-
   const validateChallenge = () => {
     const errs: Record<string, string> = {};
     if (!/^[a-z0-9-]{2,80}$/.test(form.slug.trim())) {
@@ -178,33 +169,33 @@ export function AdminChallengesPanel({
       short_summary: form.short_summary,
       problem_statement: form.problem_statement,
       expected_social_impact: form.expected_social_impact,
+      important_notes: form.important_notes.trim(),
       accent_color: form.accent_color,
       sort_order: Number(form.sort_order),
       is_active: form.is_active,
-      what_to_build: splitLines(form.what_to_build_text),
-      expected_features: splitLines(form.expected_features_text),
-      deliverables: splitLines(form.deliverables_text),
     };
 
     try {
       if (creating) {
-        await apiFetch("/admin/challenges", {
+        const res = await apiFetch<{ challenge: Challenge }>("/admin/challenges", {
           method: "POST",
           isAdmin: true,
           body: JSON.stringify(payload),
         });
-        setMsg("Challenge created.");
+        setCreating(false);
+        setEditingSlug(res.challenge.slug);
+        setMsg("Core challenge created. You can now add points, rubric criteria, samples, and checklists below.");
+        onRefresh();
+        return;
       } else if (editingSlug) {
         await apiFetch(`/admin/challenges/${editingSlug}`, {
           method: "PUT",
           isAdmin: true,
           body: JSON.stringify(payload),
         });
-        setMsg("Challenge updated.");
+        setMsg("Core challenge info saved.");
+        onRefresh();
       }
-      setCreating(false);
-      setEditingSlug(null);
-      onRefresh();
     } catch (err) {
       setMsg((err as Error).message || "Failed to save challenge.");
     }
@@ -278,7 +269,7 @@ export function AdminChallengesPanel({
                   setCatForm({ ...catForm, name: e.target.value });
                   if (catErrors.name) setCatErrors({ ...catErrors, name: "" });
                 }}
-                className={`rounded-xl border px-3 py-1.5 text-white ${catErrors.name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                className={`w-full min-w-0 sm:w-auto sm:flex-1 rounded-xl border px-3 py-1.5 text-white ${catErrors.name ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
               <input
                 placeholder="Slug (optional, lowercase a-z0-9-)"
@@ -287,7 +278,7 @@ export function AdminChallengesPanel({
                   setCatForm({ ...catForm, slug: e.target.value });
                   if (catErrors.slug) setCatErrors({ ...catErrors, slug: "" });
                 }}
-                className={`rounded-xl border px-3 py-1.5 text-white ${catErrors.slug ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                className={`w-full min-w-0 sm:w-auto sm:flex-1 rounded-xl border px-3 py-1.5 text-white ${catErrors.slug ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
               <input
                 placeholder="#00D4FF"
@@ -297,9 +288,9 @@ export function AdminChallengesPanel({
                   setCatForm({ ...catForm, accent_color: e.target.value });
                   if (catErrors.accent_color) setCatErrors({ ...catErrors, accent_color: "" });
                 }}
-                className={`w-24 rounded-xl border px-3 py-1.5 text-white ${catErrors.accent_color ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                className={`w-full sm:w-24 rounded-xl border px-3 py-1.5 text-white ${catErrors.accent_color ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
               />
-              <button type="submit" className="rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-[#00D4FF]">
+              <button type="submit" className="w-full sm:w-auto rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-[#00D4FF]">
                 + Add Category
               </button>
             </div>
@@ -473,34 +464,15 @@ export function AdminChallengesPanel({
             {challengeErrors.problem_statement && <p className="mt-1 text-[11px] text-rose-400">{challengeErrors.problem_statement}</p>}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="text-[#AAB4C8]">What to Build (one per line)</label>
-              <textarea
-                rows={3}
-                value={form.what_to_build_text}
-                onChange={(e) => setForm({ ...form, what_to_build_text: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="text-[#AAB4C8]">Expected Features (one per line)</label>
-              <textarea
-                rows={3}
-                value={form.expected_features_text}
-                onChange={(e) => setForm({ ...form, expected_features_text: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="text-[#AAB4C8]">Deliverables (one per line)</label>
-              <textarea
-                rows={3}
-                value={form.deliverables_text}
-                onChange={(e) => setForm({ ...form, deliverables_text: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
-              />
-            </div>
+          <div>
+            <label className="text-[#AAB4C8]">Mandatory Scope Guardrail (optional warning box)</label>
+            <input
+              type="text"
+              placeholder="e.g. Important: Do not claim the system can reverse transactions or guarantee financial recovery."
+              value={form.important_notes}
+              onChange={(e) => setForm({ ...form, important_notes: e.target.value })}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+            />
           </div>
 
           <label className="flex items-center gap-2">
@@ -512,9 +484,9 @@ export function AdminChallengesPanel({
             <span>Active (visible to participants)</span>
           </label>
 
-          <div className="flex gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className="rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B]">
-              {creating ? "Create Challenge" : "Save Challenge"}
+              {creating ? "Create Core Challenge" : "Save Core Info"}
             </button>
             <button
               type="button"
@@ -522,12 +494,16 @@ export function AdminChallengesPanel({
                 setCreating(false);
                 setEditingSlug(null);
               }}
-              className="text-[#AAB4C8]"
+              className="rounded-xl border border-white/15 px-4 py-2 text-[#AAB4C8] hover:text-white"
             >
-              Cancel
+              Close Editor
             </button>
           </div>
         </form>
+      )}
+
+      {editingSlug && canEdit && (
+        <ChallengeCollectionsManager slug={editingSlug} onMutated={onRefresh} />
       )}
 
       <div className="grid gap-4 md:grid-cols-2">

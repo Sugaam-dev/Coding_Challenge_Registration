@@ -351,7 +351,7 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
         {/* Add Tier Form (POST) */}
         <form onSubmit={handleAddTier} className="rounded-xl border border-[#00D4FF]/30 bg-[#080D1B]/80 p-4 space-y-3 text-xs">
           <p className="font-semibold text-[#00D4FF]">Add New Registration Tier</p>
-          <div className="grid gap-2 sm:grid-cols-6">
+          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
             <div>
               <label className="mb-1 block text-[10px] uppercase text-[#AAB4C8]">Code *</label>
               <input
@@ -411,12 +411,12 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
               </button>
             </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-6">
+          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
             <input
               placeholder="Tier description (e.g. Upto 3 participants)"
               value={newTier.description}
               onChange={(e) => setNewTier({ ...newTier, description: e.target.value })}
-              className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-4"
+              className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2 lg:col-span-4"
             />
             <input
               type="number"
@@ -446,7 +446,7 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
               const selCalc = calcGSTPreview(tier.selection_base_fee_inr, gstRate);
               return (
                 <div key={tier.id} className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-3.5 space-y-2.5">
-                  <div className="grid gap-3 sm:grid-cols-6">
+                  <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
                     <div>
                       <label className="mb-1 block text-[10px] font-semibold uppercase text-[#AAB4C8]">Code</label>
                       <input
@@ -627,20 +627,20 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
         {/* Add Prize Form (POST) */}
         <form onSubmit={handleAddPrize} className="rounded-xl border border-amber-400/30 bg-[#080D1B]/80 p-4 space-y-2 text-xs">
           <p className="font-semibold text-amber-300">Add New Award / Prize Tier</p>
-          <div className="grid gap-2 sm:grid-cols-6">
+          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
             <input
               type="number"
               min={1}
               placeholder="Rank"
               value={newPrize.rank}
               onChange={(e) => setNewPrize({ ...newPrize, rank: Number(e.target.value) })}
-              className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+              className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
             />
             <input
               placeholder="Prize Title *"
               value={newPrize.title}
               onChange={(e) => setNewPrize({ ...newPrize, title: e.target.value })}
-              className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+              className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2 lg:col-span-2"
             />
             <input
               type="number"
@@ -674,7 +674,7 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
         ) : (
           <div className="space-y-2 text-xs">
             {prizes.map((pr, idx) => (
-              <div key={pr.id} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-6 items-center">
+              <div key={pr.id} className="grid gap-2 rounded-xl border border-white/10 bg-[#080D1B]/70 p-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 items-center">
                 <input
                   type="number"
                   min={1}
@@ -685,7 +685,7 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
                     setPrizes(next);
                   }}
                   placeholder="Rank"
-                  className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                  className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
                 />
                 <input
                   value={pr.title}
@@ -695,7 +695,7 @@ export function AdminPricingPanel({ eventCfg, onEventUpdated }: Props) {
                     setPrizes(next);
                   }}
                   placeholder="Title"
-                  className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+                  className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2 lg:col-span-2"
                 />
                 <input
                   type="number"

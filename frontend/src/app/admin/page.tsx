@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, apiFetch, getApiBaseUrl, keepAliveSession, markSessionRefreshed } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -25,8 +26,8 @@ import {
 import { AdminAccountsPanel } from "@/components/admin/AdminAccountsPanel";
 import { AdminEventConfigPanel } from "@/components/admin/AdminEventConfigPanel";
 import { AdminPricingPanel } from "@/components/admin/AdminPricingPanel";
-import { AdminRegistrationDetailCard } from "@/components/admin/AdminRegistrationDetailCard";
 import {
+  ArrowUpRight,
   Award,
   BarChart3,
   CheckCircle2,
@@ -37,6 +38,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Menu,
   MessageSquare,
   Search,
   Settings,
@@ -48,6 +50,8 @@ import {
 } from "lucide-react";
 
 interface OverviewData {
+  total_users?: number;
+  users_without_registration?: number;
   total_registrations: number;
   confirmed_registrations: number;
   pending_registrations: number;
@@ -142,10 +146,10 @@ export default function AdminDashboardPage() {
   const [tab, setTab] = useState<
     "overview" | "registrations" | "payments" | "pricing" | "challenges" | "submissions" | "inquiries" | "operations" | "accounts" | "config"
   >("overview");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [regs, setRegs] = useState<RegSummary[]>([]);
   const [regPage, setRegPage] = useState(1);
-  const [selectedReg, setSelectedReg] = useState<Registration | null>(null);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [payPage, setPayPage] = useState(1);
   const [payFilters, setPayFilters] = useState({
@@ -207,6 +211,13 @@ export default function AdminDashboardPage() {
   const [resolveBusyId, setResolveBusyId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab");
+      if (t && ["overview", "registrations", "payments", "pricing", "challenges", "submissions", "inquiries", "operations", "accounts", "config"].includes(t)) {
+        setTab(t as typeof tab);
+      }
+    }
     apiFetch<{ admin: AdminUser }>("/admin/auth/me", { isAdmin: true })
       .then((res) => {
         try { window.localStorage.setItem("pmrg_admin_session", "1"); } catch {}
@@ -516,9 +527,6 @@ export default function AdminDashboardPage() {
         body: JSON.stringify(payload),
       });
       setGateMsg(`Updated ${res.registration.registration_code} → ${res.registration.registration_status}`);
-      if (selectedReg?.id === regId) {
-        setSelectedReg(res.registration);
-      }
       loadOverview();
       loadRegistrations();
       loadOperations();
@@ -602,52 +610,90 @@ export default function AdminDashboardPage() {
     setDeadlineNote("");
   };
 
+  const navTabs = [
+    { id: "overview", label: "Overview", icon: BarChart3, show: true },
+    { id: "registrations", label: "Registrations", icon: FileSpreadsheet, show: true },
+    { id: "payments", label: "Payments", icon: Wallet, show: canFinance },
+    { id: "pricing", label: "Pricing & Tiers", icon: Wallet, show: canConfig || canFinance },
+    { id: "challenges", label: "Challenges", icon: Layers, show: true },
+    { id: "submissions", label: "Submissions", icon: Award, show: true },
+    { id: "inquiries", label: "Inquiries", icon: MessageSquare, show: true },
+    { id: "operations", label: "Notifications & Logs", icon: Mail, show: true },
+    { id: "accounts", label: "Users & Admins", icon: Users, show: admin.role === "super_admin" },
+    { id: "config", label: "Event Config", icon: Settings, show: canConfig },
+  ].filter((t) => t.show);
+
   return (
-    <div className="min-h-screen bg-[#080D1B] text-white">
+    <div className="min-h-screen overflow-x-hidden bg-[#080D1B] text-white">
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0A1022]/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
-          <div className="flex items-center gap-3">
-            <ShieldCheck className="h-6 w-6 text-[#00D4FF]" />
-            <div>
-              <h1 className="text-base font-bold text-white">All-India Innovation Code Challenge — Admin Console</h1>
-              <p className="text-xs text-[#AAB4C8]">
-                {admin.full_name} ({admin.email}) • Role: <strong className="text-[#00D4FF]">{admin.role}</strong>
-              </p>
+        <div className="mx-auto max-w-7xl px-4 py-3.5 sm:px-6 lg:px-8 2xl:max-w-[1440px] min-[2200px]:max-w-[1760px] min-[3200px]:max-w-[2160px]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <ShieldCheck className="h-6 w-6 shrink-0 text-[#00D4FF]" />
+              <div className="min-w-0">
+                <h1 className="truncate text-sm font-bold text-white sm:text-base">
+                  All-India Innovation Code Challenge — Admin Console
+                </h1>
+                <p className="truncate text-[11px] text-[#AAB4C8] sm:text-xs">
+                  {admin.full_name} ({admin.email}) • Role: <strong className="text-[#00D4FF]">{admin.role}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-label="Toggle admin sections"
+                aria-expanded={mobileMenuOpen}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white xl:hidden"
+              >
+                {mobileMenuOpen ? <X className="h-4 w-4 text-[#00D4FF]" /> : <Menu className="h-4 w-4 text-[#00D4FF]" />}
+                <span className="hidden sm:inline">Menu</span>
+              </button>
+              <button
+                onClick={adminLogout}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-[#AAB4C8] hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: "overview", label: "Overview", icon: BarChart3, show: true },
-              { id: "registrations", label: "Registrations", icon: FileSpreadsheet, show: true },
-              { id: "payments", label: "Payments", icon: Wallet, show: canFinance },
-              { id: "pricing", label: "Pricing & Tiers", icon: Wallet, show: canConfig || canFinance },
-              { id: "challenges", label: "Challenges", icon: Layers, show: true },
-              { id: "submissions", label: "Submissions", icon: Award, show: true },
-              { id: "inquiries", label: "Inquiries", icon: MessageSquare, show: true },
-              { id: "operations", label: "Notifications & Logs", icon: Mail, show: true },
-              { id: "accounts", label: "Users & Admins", icon: Users, show: admin.role === "super_admin" },
-              { id: "config", label: "Event Config", icon: Settings, show: canConfig },
-            ]
-              .filter((t) => t.show)
-              .map((t) => (
+          <div className="mt-3 hidden flex-wrap items-center gap-2 xl:flex">
+            {navTabs.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id as typeof tab)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  tab === t.id ? "bg-[#4263FF] text-white" : "bg-white/5 text-[#AAB4C8] hover:text-white"
+                }`}
+              >
+                <t.icon className="h-3.5 w-3.5" /> {t.label}
+              </button>
+            ))}
+          </div>
+
+          {mobileMenuOpen && (
+            <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-white/10 pt-3 sm:grid-cols-2 md:grid-cols-3 xl:hidden">
+              {navTabs.map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => setTab(t.id as typeof tab)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
+                  onClick={() => {
+                    setTab(t.id as typeof tab);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2.5 text-left text-xs font-semibold transition ${
                     tab === t.id ? "bg-[#4263FF] text-white" : "bg-white/5 text-[#AAB4C8] hover:text-white"
                   }`}
                 >
-                  <t.icon className="h-3.5 w-3.5" /> {t.label}
+                  <t.icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t.label}</span>
                 </button>
               ))}
-            <button
-              onClick={adminLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-[#AAB4C8] hover:text-white"
-            >
-              <LogOut className="h-3.5 w-3.5" /> Logout
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </header>
 
@@ -655,21 +701,35 @@ export default function AdminDashboardPage() {
         {/* OVERVIEW TAB */}
         {tab === "overview" && overview && (
           <div className="space-y-8">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
               {[
-                { label: "Total Registrations", val: overview.total_registrations },
-                { label: "Confirmed Registrations", val: overview.confirmed_registrations },
-                { label: "Pending / In-Progress", val: overview.pending_registrations },
-                { label: "Verified Revenue", val: `₹${fmt(overview.verified_revenue_inr)}` },
-                { label: "Solo / Team 2 / Team 4", val: `${overview.solo_registrations} / ${overview.team2_registrations} / ${overview.team4_registrations}` },
-                { label: "College Students", val: overview.student_registrations },
-                { label: "Professionals / Freelancers", val: `${overview.working_professionals} / ${overview.freelancer_registrations}` },
-                { label: "Conversion Rate", val: `${overview.funnel.conversion_rate.toFixed(1)}%` },
+                {
+                  href: "/admin/overview/registered-users",
+                  label: "Registered User Accounts",
+                  val: overview.total_users ?? 0,
+                  sub: `${overview.users_without_registration ?? 0} pending challenge entry`,
+                },
+                { href: "/admin/overview/total-registrations", label: "Total Registrations", val: overview.total_registrations },
+                { href: "/admin/overview/confirmed-registrations", label: "Confirmed Registrations", val: overview.confirmed_registrations },
+                { href: "/admin/overview/pending-registrations", label: "Pending / In-Progress", val: overview.pending_registrations },
+                { href: "/admin/overview/verified-revenue", label: "Verified Revenue", val: `₹${fmt(overview.verified_revenue_inr)}` },
+                { href: "/admin/overview/tier-breakdown", label: "Solo / Team 2 / Team 4", val: `${overview.solo_registrations} / ${overview.team2_registrations} / ${overview.team4_registrations}` },
+                { href: "/admin/overview/college-students", label: "College Students", val: overview.student_registrations },
+                { href: "/admin/overview/professionals-freelancers", label: "Professionals / Freelancers", val: `${overview.working_professionals} / ${overview.freelancer_registrations}` },
+                { href: "/admin/overview/conversion-funnel", label: "Conversion Rate", val: `${overview.funnel.conversion_rate.toFixed(1)}%` },
               ].map((kpi) => (
-                <div key={kpi.label} className="glass-panel rounded-2xl p-5">
-                  <p className="text-xs text-[#AAB4C8]">{kpi.label}</p>
+                <Link
+                  key={kpi.label}
+                  href={kpi.href}
+                  className="group glass-panel rounded-2xl border border-white/10 p-5 transition hover:border-[#00D4FF]/50 hover:bg-[#101A36]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs text-[#AAB4C8]">{kpi.label}</p>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#7D8AA4] transition group-hover:text-[#00D4FF]" />
+                  </div>
                   <p className="mt-2 text-2xl font-extrabold text-white">{kpi.val}</p>
-                </div>
+                  {kpi.sub && <p className="mt-1 text-[11px] text-[#7D8AA4]">{kpi.sub}</p>}
+                </Link>
               ))}
             </div>
 
@@ -677,52 +737,88 @@ export default function AdminDashboardPage() {
             <div className="glass-panel rounded-2xl border border-[#00D4FF]/25 p-5">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-bold uppercase tracking-wider text-[#00D4FF]">
-                  Payment Gate & Pre-Activation Revenue Forecast
+                  Payment Gate &amp; Pre-Activation Revenue Forecast
                 </h2>
                 <span className="text-[11px] text-[#AAB4C8]">
-                  Helps decide when & whom to unlock for payment
+                  Click any card to inspect full team details
                 </span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Willing to Pay (YES)</p>
+                <Link
+                  href="/admin/overview/willing-yes"
+                  className="group rounded-xl border border-white/10 bg-[#080D1B]/70 p-4 transition hover:border-[#00D4FF]/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-[#AAB4C8]">Willing to Pay (YES)</p>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                  </div>
                   <p className="mt-1.5 text-2xl font-extrabold text-emerald-300">{overview.willing_yes_count ?? 0}</p>
                   <p className="mt-1 text-[11px] text-[#AAB4C8]">
                     {overview.willing_no_count ?? 0} declined • {overview.willing_pending_count ?? 0} pending
                   </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Projected Unpaid Initial Revenue</p>
+                </Link>
+                <Link
+                  href="/admin/overview/projected-revenue"
+                  className="group rounded-xl border border-white/10 bg-[#080D1B]/70 p-4 transition hover:border-[#00D4FF]/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-[#AAB4C8]">Projected Unpaid Initial Revenue</p>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                  </div>
                   <p className="mt-1.5 text-2xl font-extrabold text-[#00D4FF]">
                     ₹{fmt(overview.projected_initial_revenue_inr ?? 0)}
                   </p>
                   <p className="mt-1 text-[11px] text-[#AAB4C8]">From Willing-YES teams before unlock</p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Under Review Queue</p>
+                </Link>
+                <Link
+                  href="/admin/overview/under-review"
+                  className="group rounded-xl border border-white/10 bg-[#080D1B]/70 p-4 transition hover:border-[#00D4FF]/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-[#AAB4C8]">Under Review Queue</p>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                  </div>
                   <p className="mt-1.5 text-2xl font-extrabold text-amber-300">{overview.under_review_count ?? 0}</p>
                   <p className="mt-1 text-[11px] text-[#AAB4C8]">
                     {overview.waitlisted_count ?? 0} waitlisted • {overview.rejected_count ?? 0} rejected
                   </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-[#080D1B]/70 p-4">
-                  <p className="text-xs text-[#AAB4C8]">Unlocked vs Expired Windows</p>
+                </Link>
+                <Link
+                  href="/admin/overview/payment-windows"
+                  className="group rounded-xl border border-white/10 bg-[#080D1B]/70 p-4 transition hover:border-[#00D4FF]/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-[#AAB4C8]">Unlocked vs Expired Windows</p>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                  </div>
                   <p className="mt-1.5 text-2xl font-extrabold text-white">
                     {overview.payment_eligible_count ?? 0} / {overview.payment_expired_count ?? 0}
                   </p>
                   <p className="mt-1 text-[11px] text-[#AAB4C8]">Active eligible vs expired slots</p>
-                </div>
+                </Link>
               </div>
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
               <div className="glass-panel rounded-2xl p-6">
-                <h2 className="text-base font-bold text-white">Challenge Distribution</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-white">Challenge Distribution</h2>
+                  <Link
+                    href="/admin/overview/challenge-distribution"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#00D4FF] hover:underline"
+                  >
+                    View all <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
                 <div className="mt-4 space-y-3">
                   {(overview.challenge_distribution || []).map((c) => {
                     const max = Math.max(...(overview.challenge_distribution || []).map((x) => x.count), 1);
                     return (
-                      <div key={c.label}>
+                      <Link
+                        key={c.label}
+                        href={`/admin/overview/challenge-distribution?sector=${encodeURIComponent(c.label)}`}
+                        className="block rounded-lg p-1.5 transition hover:bg-white/5"
+                      >
                         <div className="flex justify-between text-xs text-[#AAB4C8]">
                           <span>{c.label}</span>
                           <span className="font-bold text-white">{c.count}</span>
@@ -733,33 +829,57 @@ export default function AdminDashboardPage() {
                             style={{ width: `${(c.count / max) * 100}%` }}
                           />
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>
               </div>
 
               <div className="glass-panel rounded-2xl p-6">
-                <h2 className="text-base font-bold text-white">Registration Funnel & Payment Health</h2>
+                <h2 className="text-base font-bold text-white">Registration Funnel &amp; Payment Health</h2>
                 <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl bg-white/5 p-3">
-                    <p className="text-[#AAB4C8]">Website Visitors</p>
+                  <Link
+                    href="/admin/overview/conversion-funnel"
+                    className="group rounded-xl bg-white/5 p-3 transition hover:bg-white/10"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-[#AAB4C8]">Website Visitors</p>
+                      <ArrowUpRight className="h-3 w-3 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                    </div>
                     <p className="mt-1 text-lg font-bold">{overview.funnel.website_visitors}</p>
-                  </div>
-                  <div className="rounded-xl bg-white/5 p-3">
-                    <p className="text-[#AAB4C8]">Registration Started</p>
+                  </Link>
+                  <Link
+                    href="/admin/overview/conversion-funnel"
+                    className="group rounded-xl bg-white/5 p-3 transition hover:bg-white/10"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-[#AAB4C8]">Registration Started</p>
+                      <ArrowUpRight className="h-3 w-3 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                    </div>
                     <p className="mt-1 text-lg font-bold">{overview.funnel.registration_started}</p>
-                  </div>
-                  <div className="rounded-xl bg-white/5 p-3">
-                    <p className="text-[#AAB4C8]">Abandoned Drafts</p>
+                  </Link>
+                  <Link
+                    href="/admin/overview/abandoned-drafts"
+                    className="group rounded-xl bg-white/5 p-3 transition hover:bg-white/10"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-[#AAB4C8]">Abandoned Drafts</p>
+                      <ArrowUpRight className="h-3 w-3 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                    </div>
                     <p className="mt-1 text-lg font-bold">{overview.funnel.abandoned_drafts}</p>
-                  </div>
-                  <div className="rounded-xl bg-white/5 p-3">
-                    <p className="text-[#AAB4C8]">Payment Success Rate</p>
+                  </Link>
+                  <Link
+                    href="/admin/overview/payment-health"
+                    className="group rounded-xl bg-white/5 p-3 transition hover:bg-white/10"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-[#AAB4C8]">Payment Success Rate</p>
+                      <ArrowUpRight className="h-3 w-3 text-[#7D8AA4] group-hover:text-[#00D4FF]" />
+                    </div>
                     <p className="mt-1 text-lg font-bold text-emerald-400">
                       {overview.funnel.payment_success_rate.toFixed(1)}%
                     </p>
-                  </div>
+                  </Link>
                 </div>
               </div>
             </div>
@@ -964,7 +1084,7 @@ export default function AdminDashboardPage() {
                       </th>
                     )}
                     <th className="p-3.5">Reg ID</th>
-                    <th className="p-3.5">Team / Leader</th>
+                    <th className="p-3.5">Participant / Team</th>
                     <th className="p-3.5">Challenge</th>
                     <th className="p-3.5">Intent & Readiness</th>
                     <th className="p-3.5">Seat Priority</th>
@@ -995,12 +1115,16 @@ export default function AdminDashboardPage() {
                         )}
                       </td>
                       <td className="p-3.5">
-                        <p className="font-semibold text-white">{r.team_name || r.leader_name}</p>
+                        <p className="font-semibold text-white">
+                          {r.registration_type === "solo" ? r.leader_name : r.team_name || r.leader_name}
+                        </p>
                         <p className="text-[#AAB4C8]">{r.team_leader_email} • {r.leader_state}</p>
                       </td>
                       <td className="p-3.5">
                         <p className="text-white">{r.challenge_sector}</p>
-                        <p className="uppercase text-[10px] text-[#AAB4C8]">{r.registration_type.replace("_", " ")}</p>
+                        <p className="uppercase text-[10px] text-[#AAB4C8]">
+                          {r.registration_type === "solo" ? "Individual (Solo)" : r.registration_type.replace("_", " ")}
+                        </p>
                       </td>
                       <td className="p-3.5">
                         <span className="inline-block rounded bg-[#4263FF]/25 px-2 py-0.5 font-bold text-[#00D4FF]">
@@ -1053,32 +1177,30 @@ export default function AdminDashboardPage() {
                         </span>
                         <p className="mt-0.5 text-[10px] text-[#AAB4C8]">Pay: {r.payment_status}</p>
                       </td>
-                      <td className="p-3.5 space-y-1">
-                        <button
-                          onClick={() =>
-                            apiFetch<{ registration: Registration }>(`/admin/registrations/${r.id}`, {
-                              isAdmin: true,
-                            }).then((res) => setSelectedReg(res.registration))
-                          }
-                          className="block text-[#00D4FF] hover:underline"
+                      <td className="p-3.5 space-y-1.5">
+                        <Link
+                          href={`/admin/registrations/${r.id}`}
+                          className="inline-flex items-center gap-1 font-semibold text-[#00D4FF] hover:underline"
                         >
-                          View Team
-                        </button>
+                          {r.registration_type === "solo" ? "View Entry & Proposal" : "View Team & Proposal"} <ArrowUpRight className="h-3 w-3" />
+                        </Link>
                         {canGatePayment && r.registration_status !== "CONFIRMED" && r.payment_status !== "SUCCESS" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDeadlineModal({
-                                mode: "single",
-                                regId: r.id,
-                                regCode: r.registration_code,
-                                action: r.payment_unlocked ? "extend_deadline" : "enable_payment",
-                              })
-                            }
-                            className="inline-flex items-center gap-1 rounded bg-[#00D4FF]/15 px-2 py-0.5 text-[11px] font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/25"
-                          >
-                            <Unlock className="h-3 w-3" /> {r.payment_unlocked ? "Extend" : "Unlock"}
-                          </button>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeadlineModal({
+                                  mode: "single",
+                                  regId: r.id,
+                                  regCode: r.registration_code,
+                                  action: r.payment_unlocked ? "extend_deadline" : "enable_payment",
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded bg-[#00D4FF]/15 px-2 py-0.5 text-[11px] font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/25"
+                            >
+                              <Unlock className="h-3 w-3" /> {r.payment_unlocked ? "Extend" : "Unlock"}
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -1094,23 +1216,6 @@ export default function AdminDashboardPage() {
               </table>
             </div>
 
-            {selectedReg && (
-              <AdminRegistrationDetailCard
-                reg={selectedReg}
-                canGatePayment={canGatePayment}
-                gateBusy={gateBusy}
-                onClose={() => setSelectedReg(null)}
-                onOpenDeadlineModal={(action) =>
-                  setDeadlineModal({
-                    mode: "single",
-                    regId: selectedReg.id,
-                    regCode: selectedReg.registration_code,
-                    action,
-                  })
-                }
-                onRunGateAction={(payload) => runSingleGateAction(selectedReg.id, payload)}
-              />
-            )}
             <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
               <button
                 type="button"
@@ -1148,7 +1253,7 @@ export default function AdminDashboardPage() {
                   }
                 }}
                 placeholder="Search Order ID, Reg Code, Email, Team or Challenge..."
-                className="min-w-[220px] flex-1 rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white placeholder:text-[#7D8AA4]"
+                className="w-full min-w-0 sm:min-w-[220px] sm:flex-1 rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white placeholder:text-[#7D8AA4]"
               />
               <select
                 value={payFilters.challenge_slug}
@@ -1158,7 +1263,7 @@ export default function AdminDashboardPage() {
                   loadPayments(1, next);
                 }}
                 aria-label="Filter payments by challenge"
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                className="w-full min-w-0 sm:w-auto max-w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
               >
                 <option value="">All Challenges</option>
                 {challenges.map((ch) => (
@@ -1175,7 +1280,7 @@ export default function AdminDashboardPage() {
                   loadPayments(1, next);
                 }}
                 aria-label="Filter payments by stage"
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                className="w-full min-w-0 sm:w-auto max-w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
               >
                 <option value="">All Stages</option>
                 <option value="INITIAL">INITIAL (Round 1 Fee)</option>
@@ -1189,7 +1294,7 @@ export default function AdminDashboardPage() {
                   loadPayments(1, next);
                 }}
                 aria-label="Filter payments by status"
-                className="rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
+                className="w-full min-w-0 sm:w-auto max-w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-2 text-white"
               >
                 <option value="">All Statuses</option>
                 <option value="SUCCESS">SUCCESS</option>
@@ -1228,7 +1333,7 @@ export default function AdminDashboardPage() {
                     <th className="p-3.5">Order ID</th>
                     <th className="p-3.5">Challenge Track</th>
                     <th className="p-3.5">Reg Code</th>
-                    <th className="p-3.5">Leader / Team</th>
+                    <th className="p-3.5">Participant / Team</th>
                     <th className="p-3.5">Amount</th>
                     <th className="p-3.5">Provider / Tx Ref</th>
                     <th className="p-3.5">Status</th>
@@ -1663,11 +1768,11 @@ export default function AdminDashboardPage() {
                   checked={deadlineSendEmail}
                   onChange={(e) => setDeadlineSendEmail(e.target.checked)}
                 />
-                <span>Send Payment Unlocked email to Leader & Team Members (paced cleanly via Priority Queue)</span>
+                <span>Send Payment Unlocked email to Participant(s) (paced cleanly via Priority Queue)</span>
               </label>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-white/10 pt-4 text-xs">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 pt-4 text-xs">
               <button
                 type="button"
                 onClick={() => setDeadlineModal(null)}

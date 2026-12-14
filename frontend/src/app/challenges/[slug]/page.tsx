@@ -6,14 +6,13 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { LiveDemoSimulator } from "@/components/challenges/LiveDemoSimulator";
 import { EventErrorState, EventLoadingState } from "@/components/ui/EventFetchState";
 import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import {
   fetchChallengeBySlug,
   trackAnalyticsEvent,
 } from "@/services/eventService";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, HeartHandshake } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, ClipboardCheck, HeartHandshake, Scale, Terminal } from "lucide-react";
 
 export default function ChallengeDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -140,22 +139,18 @@ export default function ChallengeDetailPage() {
             </section>
           </div>
 
-          <section className="glass-panel rounded-2xl p-6">
-            <h2 className="text-lg font-bold text-white">
-              Live Demo Scenario: {challenge.live_demo_scenario?.title}
-            </h2>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#AAB4C8]">
-              {challenge.live_demo_scenario?.steps?.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-            <div className="mt-5">
-              <LiveDemoSimulator
-                scenario={challenge.live_demo_scenario}
-                accentColor={challenge.accent_color}
-              />
-            </div>
-          </section>
+          {(challenge.live_demo_scenario?.steps?.length ?? 0) > 0 && (
+            <section className="glass-panel rounded-2xl p-6">
+              <h2 className="text-lg font-bold text-white">
+                Judging Demo Scenario{challenge.live_demo_scenario?.title ? `: ${challenge.live_demo_scenario.title}` : ""}
+              </h2>
+              <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#AAB4C8]">
+                {challenge.live_demo_scenario?.steps?.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </section>
+          )}
 
           <div className="grid gap-6 md:grid-cols-2">
             <section className="glass-panel rounded-2xl p-6">
@@ -178,6 +173,112 @@ export default function ChallengeDetailPage() {
               </ul>
             </section>
           </div>
+
+          {(challenge.judging_rubric?.length ?? 0) > 0 && (
+            <section className="glass-panel rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Scale className="h-5 w-5 text-[#00D4FF]" />
+                  <h2 className="text-lg font-bold text-white">Judging Scoring Rubric (Out of 100 Points)</h2>
+                </div>
+                <span className="rounded-full border border-[#00D4FF]/30 bg-[#00D4FF]/10 px-3 py-0.5 text-xs font-bold text-[#00D4FF]">
+                  Total: {challenge.judging_rubric!.reduce((sum, item) => sum + (item.weight_percent || 0), 0)}%
+                </span>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {challenge.judging_rubric!.map((item, idx) => (
+                  <div key={`${item.criterion}-${idx}`} className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-white">{item.criterion}</span>
+                      <span className="shrink-0 rounded-md bg-[#4263FF]/25 px-2.5 py-0.5 font-mono text-xs font-bold text-[#00D4FF]">
+                        {item.weight_percent}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, item.weight_percent))}%`,
+                          backgroundColor: challenge.accent_color || "#00D4FF",
+                        }}
+                      />
+                    </div>
+                    {item.description && (
+                      <p className="text-xs leading-relaxed text-[#AAB4C8]">{item.description}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {(challenge.sample_test_inputs?.length ?? 0) > 0 && (
+            <section className="glass-panel rounded-2xl p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-5 w-5 text-[#00D4FF]" />
+                <h2 className="text-lg font-bold text-white">Sample Test Inputs &amp; Verification Data</h2>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {challenge.sample_test_inputs!.map((sample, idx) => (
+                  <div key={`${sample.label}-${idx}`} className="rounded-xl border border-white/10 bg-[#080D1B] p-4 space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">{sample.label}</p>
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-white/5 bg-black/40 p-3 font-mono text-xs text-[#DCE3F2]">
+                      {sample.example}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {((challenge.submission_guide?.round1_checklist?.length ?? 0) > 0 ||
+            (challenge.submission_guide?.round2_checklist?.length ?? 0) > 0 ||
+            Boolean(challenge.submission_guide?.tech_rules)) && (
+            <section className="glass-panel rounded-2xl p-6 space-y-5">
+              <div className="flex items-center gap-2">
+                <ClipboardCheck className="h-5 w-5 text-emerald-400" />
+                <h2 className="text-lg font-bold text-white">Developer &amp; Submission Guide</h2>
+              </div>
+              {challenge.submission_guide?.tech_rules && (
+                <div className="rounded-xl border border-[#00D4FF]/25 bg-[#00D4FF]/5 px-4 py-3 text-xs leading-relaxed text-[#DCE3F2]">
+                  <strong className="text-white">Stack &amp; Reproducibility Rules: </strong>
+                  {challenge.submission_guide.tech_rules}
+                </div>
+              )}
+              <div className="grid gap-5 md:grid-cols-2">
+                {(challenge.submission_guide?.round1_checklist?.length ?? 0) > 0 && (
+                  <div className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-4 space-y-2.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
+                      Round 1 One-Page Pitch Checklist
+                    </p>
+                    <ul className="space-y-2 text-xs text-[#AAB4C8]">
+                      {challenge.submission_guide!.round1_checklist!.map((item, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00D4FF]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {(challenge.submission_guide?.round2_checklist?.length ?? 0) > 0 && (
+                  <div className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-4 space-y-2.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      Round 2 Prototype &amp; Test Evidence Checklist
+                    </p>
+                    <ul className="space-y-2 text-xs text-[#AAB4C8]">
+                      {challenge.submission_guide!.round2_checklist!.map((item, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#00D4FF]/30 bg-[#0E162B] p-6">

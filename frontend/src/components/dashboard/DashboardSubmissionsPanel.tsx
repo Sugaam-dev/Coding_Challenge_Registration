@@ -4,17 +4,19 @@ import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
-import { PaymentRecord, Registration, Submission } from "@/types";
-import { AlertCircle, Award, CheckCircle2, Clock, CreditCard, Loader2, Lock, Send, Trophy, X } from "lucide-react";
+import { Challenge, PaymentRecord, Registration, Submission } from "@/types";
+import { AlertCircle, Award, CheckCircle2, ClipboardCheck, Clock, CreditCard, Loader2, Lock, Send, Trophy, X } from "lucide-react";
 
 const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
 const HTTP_URL_RE = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
 
 export function DashboardSubmissionsPanel({
   reg,
+  challenge,
   onRefresh,
 }: {
   reg: Registration;
+  challenge?: Challenge;
   onRefresh: () => void;
 }) {
   const toast = useToast();
@@ -147,7 +149,10 @@ export function DashboardSubmissionsPanel({
     setBusy(true);
     setSelCheckoutErr(null);
     try {
-      const cfRes = await launchCashfreeCheckout(selCheckoutOrder.provider_session_id);
+      const cfRes = await launchCashfreeCheckout(
+        selCheckoutOrder.provider_session_id,
+        selCheckoutOrder.provider_env
+      );
       if (!cfRes.completed && cfRes.error) {
         setSelCheckoutErr(cfRes.error);
       }
@@ -211,6 +216,7 @@ export function DashboardSubmissionsPanel({
     !isRejectedStage &&
     (selStatus === "WAITLISTED" || r2Status === "WAITLISTED" || r1Status === "WAITLISTED");
 
+  const isSolo = reg.registration_type === "solo";
   const evaluatedRoundLabel =
     Boolean(s2) || r2Status !== "" ? "Round 2 — Prototype & Demo" : "Round 1 — Problem Pitch";
   const stageEvaluated = isWinner || isFinalist || isRejectedStage || isWaitlistedStage;
@@ -227,7 +233,9 @@ export function DashboardSubmissionsPanel({
             <div className="space-y-1">
               <p className="text-sm font-bold text-amber-200">Congratulations — Challenge Winner!</p>
               <p className="text-[#DCE3F2] leading-relaxed">
-                Your team has been selected as an official Winner of CodeArena. Our organizing team has emailed your squad with prize disbursement & recognition details.
+                {isSolo
+                  ? "Your individual entry has been selected as an official Winner of the All-India Innovation Code Challenge. Our organizing team has emailed you with prize disbursement & recognition details."
+                  : "Your team has been selected as an official Winner of the All-India Innovation Code Challenge. Our organizing team has emailed your squad with prize disbursement & recognition details."}
               </p>
             </div>
           </div>
@@ -255,7 +263,10 @@ export function DashboardSubmissionsPanel({
             <div className="space-y-1">
               <p className="text-sm font-bold text-amber-200">{evaluatedRoundLabel} — Waitlisted</p>
               <p className="text-[#DCE3F2] leading-relaxed">
-                Your submission is currently on the waitlist after {evaluatedRoundLabel}. We will notify your entire squad via email immediately if a slot opens up.
+                Your submission is currently on the waitlist after {evaluatedRoundLabel}.{" "}
+                {isSolo
+                  ? "We will notify you via email immediately if a slot opens up."
+                  : "We will notify your entire team via email immediately if a slot opens up."}
               </p>
             </div>
           </div>
@@ -269,7 +280,8 @@ export function DashboardSubmissionsPanel({
             <div className="space-y-1">
               <p className="text-sm font-bold text-rose-200">{evaluatedRoundLabel} — Not Selected for Next Round</p>
               <p className="text-[#DCE3F2] leading-relaxed">
-                Thank you for competing in CodeArena. After {evaluatedRoundLabel}, your team did not advance further. Any previously submitted details and reviewer feedback remain visible below.
+                Thank you for competing in the All-India Innovation Code Challenge. After {evaluatedRoundLabel},{" "}
+                {isSolo ? "your entry did not advance further." : "your team did not advance further."} Any previously submitted details and reviewer feedback remain visible below.
               </p>
             </div>
           </div>
@@ -324,6 +336,30 @@ export function DashboardSubmissionsPanel({
                   <Award className="h-3.5 w-3.5" /> Judge Feedback — Round 1
                 </div>
                 <p className="leading-relaxed">{s1.reviewer_notes}</p>
+              </div>
+            )}
+            {((challenge?.submission_guide?.round1_checklist?.length ?? 0) > 0 ||
+              (challenge?.judging_rubric?.length ?? 0) > 0) && (
+              <div className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-4 space-y-2.5 text-[11px] text-[#AAB4C8]">
+                <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[#00D4FF]">
+                  <ClipboardCheck className="h-3.5 w-3.5" /> What Judges Check in Round 1
+                </p>
+                {(challenge?.submission_guide?.round1_checklist?.length ?? 0) > 0 && (
+                  <ul className="space-y-1 pl-1">
+                    {challenge!.submission_guide!.round1_checklist!.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#00D4FF]" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {(challenge?.judging_rubric?.length ?? 0) > 0 && (
+                  <p className="pt-1 text-[#8B97B2]">
+                    Scoring Weights:{" "}
+                    {challenge!.judging_rubric!.map((r) => `${r.criterion} (${r.weight_percent}%)`).join(" • ")}
+                  </p>
+                )}
               </div>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
@@ -443,6 +479,38 @@ export function DashboardSubmissionsPanel({
                   <Award className="h-3.5 w-3.5" /> Judge Feedback — Round 2
                 </div>
                 <p className="leading-relaxed">{s2.reviewer_notes}</p>
+              </div>
+            )}
+            {((challenge?.submission_guide?.round2_checklist?.length ?? 0) > 0 ||
+              (challenge?.sample_test_inputs?.length ?? 0) > 0 ||
+              Boolean(challenge?.submission_guide?.tech_rules)) && (
+              <div className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-4 space-y-2.5 text-[11px] text-[#AAB4C8]">
+                <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-emerald-300">
+                  <ClipboardCheck className="h-3.5 w-3.5" /> Round 2 Prototype &amp; Test Evidence Expectations
+                </p>
+                {challenge?.submission_guide?.tech_rules && (
+                  <p className="text-[#DCE3F2]">{challenge.submission_guide.tech_rules}</p>
+                )}
+                {(challenge?.submission_guide?.round2_checklist?.length ?? 0) > 0 && (
+                  <ul className="space-y-1 pl-1">
+                    {challenge!.submission_guide!.round2_checklist!.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {(challenge?.sample_test_inputs?.length ?? 0) > 0 && (
+                  <div className="pt-1 border-t border-white/10 space-y-1">
+                    <p className="font-semibold text-white">Reference Test Cases ({challenge!.sample_test_inputs!.length}):</p>
+                    {challenge!.sample_test_inputs!.map((s, idx) => (
+                      <p key={idx} className="font-mono text-[10px] text-[#8B97B2] break-words">
+                        <strong className="text-[#00D4FF]">{s.label}:</strong> {s.example}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -631,9 +699,9 @@ export function DashboardSubmissionsPanel({
                     {busy ? "Verifying Payment..." : "Pay Now via Cashfree"}
                   </button>
                 </div>
-              ) : IS_DEV_MODE ? (
+              ) : selCheckoutOrder.provider === "dummy" || (!selCheckoutOrder.provider && IS_DEV_MODE) ? (
                 <div className="space-y-3 rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-4">
-                  <p className="text-xs font-bold text-white">Development Gateway Simulator</p>
+                  <p className="text-xs font-bold text-white">Test Payment Simulator</p>
                   <p className="text-[11px] text-[#AAB4C8]">
                     Status: <strong className="text-white">{selCheckoutOrder.payment_status}</strong>. Cashfree checkout opens automatically once{" "}
                     <code className="text-cyan-300">PAYMENT_PROVIDER=cashfree</code> and API keys are configured in{" "}

@@ -678,18 +678,18 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
         {/* Add Stage Form (POST) */}
         <form onSubmit={handleAddStage} className="rounded-xl border border-[#00D4FF]/30 bg-[#080D1B]/80 p-4 space-y-3 text-xs">
           <p className="font-semibold text-[#00D4FF]">Add New Timeline Stage</p>
-          <div className="grid gap-2 sm:grid-cols-6">
+          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
             <input
               placeholder="Stage (e.g. Round 2)"
               value={newStage.stage}
               onChange={(e) => setNewStage({ ...newStage, stage: e.target.value })}
-              className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-2 text-white"
+              className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-2 text-white"
             />
             <input
               placeholder="Title *"
               value={newStage.title}
               onChange={(e) => setNewStage({ ...newStage, title: e.target.value })}
-              className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-2 text-white sm:col-span-2"
+              className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-2 text-white sm:col-span-2 lg:col-span-2"
             />
             <input
               placeholder="Window (e.g. Week 2)"
@@ -736,7 +736,7 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
           <div className="space-y-3 text-xs">
             {stages.map((st, idx) => (
               <div key={st.id} className="rounded-xl border border-white/10 bg-[#080D1B]/60 p-3.5 space-y-2">
-                <div className="grid gap-2 sm:grid-cols-6">
+                <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
                   <input
                     value={st.stage}
                     onChange={(e) => {
@@ -745,7 +745,7 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
                       setStages(next);
                     }}
                     placeholder="Stage"
-                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
+                    className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white"
                   />
                   <input
                     value={st.title}
@@ -755,7 +755,7 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
                       setStages(next);
                     }}
                     placeholder="Title"
-                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2"
+                    className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 text-white sm:col-span-2 lg:col-span-2"
                   />
                   <input
                     value={st.window}
@@ -841,12 +841,12 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
         {/* Add FAQ Form (POST) */}
         <form onSubmit={handleAddFAQ} className="rounded-xl border border-amber-400/30 bg-[#080D1B]/80 p-4 space-y-3 text-xs">
           <p className="font-semibold text-amber-300">Add New FAQ</p>
-          <div className="grid gap-2 sm:grid-cols-6">
+          <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-6">
             <input
               placeholder="Question * (3–500 chars)"
               value={newFAQ.q}
               onChange={(e) => setNewFAQ({ ...newFAQ, q: e.target.value })}
-              className="rounded-lg border border-white/15 bg-[#0E162B] px-3 py-2 text-white sm:col-span-5"
+              className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-3 py-2 text-white sm:col-span-3 lg:col-span-5"
             />
             <input
               type="number"
@@ -882,7 +882,7 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
           <div className="space-y-3 text-xs">
             {faqs.map((faq, idx) => (
               <div key={faq.id} className="rounded-xl border border-white/10 bg-[#080D1B]/60 p-3.5 space-y-2">
-                <div className="grid gap-2 sm:grid-cols-6">
+                <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-6">
                   <input
                     value={faq.q}
                     onChange={(e) => {
@@ -891,7 +891,7 @@ export function AdminEventConfigPanel({ eventCfg, onEventUpdated }: Props) {
                       setFaqs(next);
                     }}
                     placeholder="Question"
-                    className="rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 font-medium text-white sm:col-span-5"
+                    className="w-full min-w-0 rounded-lg border border-white/15 bg-[#0E162B] px-2.5 py-1.5 font-medium text-white sm:col-span-3 lg:col-span-5"
                   />
                   <input
                     type="number"

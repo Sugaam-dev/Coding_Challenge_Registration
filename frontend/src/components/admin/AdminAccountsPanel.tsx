@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import { AlertTriangle, Eye, Plus, Search, Shield, Trash2, Users, X } from "lucide-react";
@@ -64,92 +65,6 @@ interface AdminDeletePreview {
   warnings: string[];
 }
 
-interface UserParticipantRecord {
-  id: string;
-  registration_id: string;
-  registration_code: string;
-  registration_type: string;
-  team_name: string;
-  registration_status: string;
-  is_team_leader: boolean;
-  full_name: string;
-  email: string;
-  phone: string;
-  participant_category: string;
-  college_name?: string;
-  degree?: string;
-  branch?: string;
-  current_year_of_study?: string;
-  graduation_year?: number | null;
-  college_city?: string;
-  college_state?: string;
-  organisation?: string;
-  designation?: string;
-  experience_years?: number | null;
-  industry_domain?: string;
-  current_occupation?: string;
-  primary_skills?: string[];
-  technical_background?: string;
-  portfolio_url?: string;
-  github_url?: string;
-  linkedin_url?: string;
-  city: string;
-  state: string;
-  country: string;
-  created_at: string;
-}
-
-interface UserPaymentDetail {
-  id: string;
-  registration_code: string;
-  order_id: string;
-  transaction_id?: string;
-  amount: number;
-  currency: string;
-  provider: string;
-  payment_stage: string;
-  payment_status: string;
-  verified_at?: string;
-  created_at: string;
-}
-
-interface UserSubmissionDetail {
-  id: string;
-  registration_code: string;
-  round_number: number;
-  title: string;
-  review_status: string;
-  score?: number | null;
-  submitted_at: string;
-}
-
-interface UserSessionDetail {
-  id: string;
-  ip_address: string;
-  user_agent: string;
-  created_at: string;
-  last_activity: string;
-  expires_at: string;
-  revoked_at?: string;
-  revoked_reason?: string;
-}
-
-interface UserFullDetail {
-  user: UserAccountSummary;
-  email: string;
-  full_name: string;
-  phone: string;
-  email_verified: boolean;
-  failed_login_attempts: number;
-  locked_until?: string;
-  updated_at: string;
-  registrations_led: UserRegistrationPreview[];
-  participant_profiles: UserParticipantRecord[];
-  payments: UserPaymentDetail[];
-  submissions: UserSubmissionDetail[];
-  sessions: UserSessionDetail[];
-}
-
 type DeleteModalState =
   | { kind: "user"; loading: true; targetName: string; targetEmail: string }
   | { kind: "user"; loading: false; preview: UserDeletePreview }
@@ -183,12 +98,6 @@ export function AdminAccountsPanel({ onMutated }: Props) {
   const [createErrs, setCreateErrs] = useState<Record<string, string>>({});
   const [creatingAdmin, setCreatingAdmin] = useState(false);
   const [updatingAdminId, setUpdatingAdminId] = useState<string | null>(null);
-  const [userDetailModal, setUserDetailModal] = useState<{
-    loading: boolean;
-    targetName: string;
-    targetEmail: string;
-    detail?: UserFullDetail;
-  } | null>(null);
 
   const loadUsers = useCallback(
     async (page = userPage, q = userSearch) => {
@@ -228,26 +137,6 @@ export function AdminAccountsPanel({ onMutated }: Props) {
     loadUsers(1, "");
     loadAdmins();
   }, [loadUsers, loadAdmins]);
-
-  const openUserDetailModal = async (u: UserAccountSummary) => {
-    setUserDetailModal({
-      loading: true,
-      targetName: u.full_name || "Participant",
-      targetEmail: u.email,
-    });
-    try {
-      const res = await apiFetch<{ detail: UserFullDetail }>(`/admin/users/${u.id}`, { isAdmin: true });
-      setUserDetailModal({
-        loading: false,
-        targetName: res.detail.full_name || "Participant",
-        targetEmail: res.detail.email,
-        detail: res.detail,
-      });
-    } catch (err) {
-      setUserDetailModal(null);
-      toast.error(err instanceof Error ? err.message : "Failed to load full user details.");
-    }
-  };
 
   const openUserDeletePopup = async (u: UserAccountSummary) => {
     setStatusMsg(null);
@@ -490,14 +379,14 @@ export function AdminAccountsPanel({ onMutated }: Props) {
       </section>
 
       {/* PARTICIPANT USERS SECTION */}
-      <section className="rounded-2xl border border-white/10 bg-[#0D152B] p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Users className="h-5 w-5 text-[#00D4FF]" />
-            <div>
+      <section className="rounded-2xl border border-white/10 bg-[#0D152B] p-4 sm:p-5">
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <Users className="h-5 w-5 shrink-0 text-[#00D4FF]" />
+            <div className="min-w-0">
               <h2 className="text-sm font-bold text-white">Participant Users ({usersTotal})</h2>
               <p className="text-xs text-[#AAB4C8]">
-                Delete any user account in any condition after reviewing their details in the confirmation popup.
+                Open full participant account details on a dedicated page, or delete an account after reviewing impact.
               </p>
             </div>
           </div>
@@ -507,16 +396,16 @@ export function AdminAccountsPanel({ onMutated }: Props) {
               e.preventDefault();
               loadUsers(1, userSearch);
             }}
-            className="flex items-center gap-2"
+            className="flex w-full flex-wrap items-center gap-2 lg:w-auto"
           >
-            <div className="relative">
+            <div className="relative min-w-0 flex-1 sm:flex-initial">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#8B97B2]" />
               <input
                 type="text"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="Search email, name, phone..."
-                className="rounded-lg border border-white/15 bg-[#080D1B] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-[#6B7694]"
+                className="w-full sm:w-56 rounded-lg border border-white/15 bg-[#080D1B] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-[#6B7694]"
               />
             </div>
             <button
@@ -576,14 +465,13 @@ export function AdminAccountsPanel({ onMutated }: Props) {
                   </td>
                   <td className="py-3 pr-4 text-[#AAB4C8]">{new Date(u.created_at).toLocaleDateString()}</td>
                   <td className="py-3 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openUserDetailModal(u)}
+                    <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                      <Link
+                        href={`/admin/users/${u.id}`}
                         className="inline-flex items-center gap-1 rounded-lg border border-[#00D4FF]/35 bg-[#00D4FF]/10 px-2.5 py-1.5 text-xs font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/20"
                       >
-                        <Eye className="h-3.5 w-3.5" /> View Details
-                      </button>
+                        <Eye className="h-3.5 w-3.5" /> View Page
+                      </Link>
                       <button
                         type="button"
                         onClick={() => openUserDeletePopup(u)}
@@ -878,7 +766,7 @@ export function AdminAccountsPanel({ onMutated }: Props) {
               {createErrs.password && <p className="mt-1 text-[11px] text-rose-400">{createErrs.password}</p>}
             </div>
             {createErrs.api && <p className="text-[11px] text-rose-400">{createErrs.api}</p>}
-            <div className="flex justify-end gap-2 border-t border-white/10 pt-3">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 pt-3">
               <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-white/15 px-4 py-2 text-[#AAB4C8]">
                 Cancel
               </button>
@@ -887,224 +775,6 @@ export function AdminAccountsPanel({ onMutated }: Props) {
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* FULL USER DETAILS MODAL (NO PASSWORD EXPOSED) */}
-      {userDetailModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#00D4FF]/35 bg-[#0D152B] p-6 shadow-2xl space-y-5">
-            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#00D4FF]">
-                  Participant Account Details
-                </p>
-                <h3 className="mt-0.5 text-lg font-bold text-white">{userDetailModal.targetName}</h3>
-                <p className="text-xs text-[#AAB4C8]">{userDetailModal.targetEmail}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUserDetailModal(null)}
-                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#AAB4C8] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {userDetailModal.loading || !userDetailModal.detail ? (
-              <p className="py-8 text-center text-xs text-[#AAB4C8]">Loading full user details...</p>
-            ) : (
-              (() => {
-                const d = userDetailModal.detail;
-                return (
-                  <div className="space-y-5 text-xs">
-                    {/* Account & Security Overview */}
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-xl border border-white/10 bg-[#080D1B] p-3">
-                        <p className="text-[#8B97B2]">Mobile Number</p>
-                        <p className="mt-1 font-semibold text-white">{d.phone || "Not provided"}</p>
-                      </div>
-                      <div className="rounded-xl border border-white/10 bg-[#080D1B] p-3">
-                        <p className="text-[#8B97B2]">Verification &amp; Lock State</p>
-                        <p className="mt-1 font-semibold text-white">
-                          {d.email_verified ? "Verified" : "Unverified"} • {d.failed_login_attempts} failed logins
-                        </p>
-                        {d.locked_until && (
-                          <p className="text-[11px] text-rose-300">
-                            Locked until {new Date(d.locked_until).toLocaleString()}
-                          </p>
-                        )}
-                      </div>
-                      <div className="rounded-xl border border-white/10 bg-[#080D1B] p-3">
-                        <p className="text-[#8B97B2]">Joined / Last Updated</p>
-                        <p className="mt-1 font-semibold text-white">
-                          {new Date(d.user.created_at).toLocaleDateString()}
-                        </p>
-                        <p className="text-[11px] text-[#AAB4C8]">
-                          Paid: ₹{d.user.total_paid_inr} • Sub: {d.user.submissions_count}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Registrations Led */}
-                    <div className="rounded-xl border border-white/10 bg-[#080D1B] p-4 space-y-2.5">
-                      <h4 className="font-bold text-white">
-                        Registrations Led ({d.registrations_led.length})
-                      </h4>
-                      {d.registrations_led.length === 0 ? (
-                        <p className="text-[#8B97B2]">No registrations submitted as team leader.</p>
-                      ) : (
-                        <div className="space-y-2">
-                          {d.registrations_led.map((r) => (
-                            <div
-                              key={r.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2"
-                            >
-                              <div>
-                                <span className="font-mono font-bold text-[#00D4FF]">{r.registration_code}</span>{" "}
-                                <span className="text-white font-semibold">
-                                  ({r.team_name || "Solo"}) — {r.registration_type.replace("_", " ")}
-                                </span>
-                                <span className="text-[#AAB4C8]"> • {r.challenge_slug}</span>
-                              </div>
-                              <div className="text-[#D8E2F8]">
-                                {r.registration_status} • {r.payment_status} • ₹{r.total_amount}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Group Memberships & Candidate Profiles */}
-                    <div className="rounded-xl border border-white/10 bg-[#080D1B] p-4 space-y-2.5">
-                      <h4 className="font-bold text-white">
-                        Candidate Profiles &amp; Group Memberships ({d.participant_profiles.length})
-                      </h4>
-                      {d.participant_profiles.length === 0 ? (
-                        <p className="text-[#8B97B2]">No candidate profile entries recorded yet.</p>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {d.participant_profiles.map((p) => (
-                            <div key={p.id} className="rounded-lg border border-white/10 bg-white/[0.02] p-3 space-y-1">
-                              <div className="flex flex-wrap justify-between gap-2">
-                                <span className="font-bold text-white">
-                                  {p.registration_code} • {p.team_name || "Solo"} ({p.is_team_leader ? "Leader" : "Member"})
-                                </span>
-                                <span className="text-[#00D4FF]">
-                                  {p.participant_category} • {p.registration_status}
-                                </span>
-                              </div>
-                              <p className="text-[#AAB4C8]">
-                                Contact: {p.full_name} • {p.phone || "—"} • {[p.city, p.state, p.country].filter(Boolean).join(", ")}
-                              </p>
-                              {(p.college_name || p.degree || p.branch) && (
-                                <p className="text-[#D8E2F8]">
-                                  Education: {[p.college_name, p.degree, p.branch, p.current_year_of_study].filter(Boolean).join(" • ")}
-                                  {p.graduation_year ? ` (${p.graduation_year})` : ""}
-                                </p>
-                              )}
-                              {(p.organisation || p.designation || p.industry_domain) && (
-                                <p className="text-[#D8E2F8]">
-                                  Work: {[p.organisation, p.designation, p.industry_domain].filter(Boolean).join(" • ")}
-                                  {p.experience_years != null ? ` (${p.experience_years} yrs)` : ""}
-                                </p>
-                              )}
-                              {(p.current_occupation || p.technical_background) && (
-                                <p className="text-[#D8E2F8]">
-                                  {[p.current_occupation, p.technical_background].filter(Boolean).join(" — ")}
-                                </p>
-                              )}
-                              {(p.primary_skills || []).length > 0 && (
-                                <p className="text-[#AAB4C8]">Skills: {p.primary_skills!.join(", ")}</p>
-                              )}
-                              {(p.portfolio_url || p.github_url || p.linkedin_url) && (
-                                <div className="flex flex-wrap gap-3 pt-0.5">
-                                  {p.portfolio_url && (
-                                    <a href={p.portfolio_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] hover:underline">
-                                      Portfolio
-                                    </a>
-                                  )}
-                                  {p.github_url && (
-                                    <a href={p.github_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] hover:underline">
-                                      GitHub
-                                    </a>
-                                  )}
-                                  {p.linkedin_url && (
-                                    <a href={p.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] hover:underline">
-                                      LinkedIn
-                                    </a>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Payments & Submissions */}
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="rounded-xl border border-white/10 bg-[#080D1B] p-4 space-y-2">
-                        <h4 className="font-bold text-white">Payments ({d.payments.length})</h4>
-                        {d.payments.length === 0 ? (
-                          <p className="text-[#8B97B2]">No payment attempts.</p>
-                        ) : (
-                          d.payments.map((py) => (
-                            <div key={py.id} className="rounded-lg border border-white/10 bg-white/[0.02] p-2">
-                              <p className="font-mono text-white">{py.order_id} • {py.payment_status}</p>
-                              <p className="text-[#AAB4C8]">
-                                ₹{py.amount} ({py.payment_stage}) via {py.provider}
-                              </p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                      <div className="rounded-xl border border-white/10 bg-[#080D1B] p-4 space-y-2">
-                        <h4 className="font-bold text-white">Submissions ({d.submissions.length})</h4>
-                        {d.submissions.length === 0 ? (
-                          <p className="text-[#8B97B2]">No round submissions yet.</p>
-                        ) : (
-                          d.submissions.map((sb) => (
-                            <div key={sb.id} className="rounded-lg border border-white/10 bg-white/[0.02] p-2">
-                              <p className="font-semibold text-white">
-                                Round {sb.round_number}: {sb.title}
-                              </p>
-                              <p className="text-[#AAB4C8]">
-                                {sb.registration_code} • {sb.review_status}{sb.score != null ? ` (${sb.score}/100)` : ""}
-                              </p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Sessions */}
-                    <div className="rounded-xl border border-white/10 bg-[#080D1B] p-4 space-y-2">
-                      <h4 className="font-bold text-white">Recent Sessions ({d.sessions.length})</h4>
-                      {d.sessions.length === 0 ? (
-                        <p className="text-[#8B97B2]">No login sessions recorded.</p>
-                      ) : (
-                        <div className="max-h-40 space-y-1.5 overflow-y-auto">
-                          {d.sessions.map((ss) => (
-                            <div key={ss.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-1.5 text-[11px]">
-                              <span className="truncate max-w-md text-[#D8E2F8]">
-                                {ss.ip_address || "—"} • {ss.user_agent || "Browser"}
-                              </span>
-                              <span className={ss.revoked_at ? "text-rose-300" : "text-emerald-300"}>
-                                {ss.revoked_at ? `Revoked (${ss.revoked_reason || "revoked"})` : "Active"} •{" "}
-                                {new Date(ss.last_activity).toLocaleString()}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()
-            )}
-          </div>
         </div>
       )}
     </div>

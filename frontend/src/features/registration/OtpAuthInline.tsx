@@ -33,6 +33,8 @@ export function OtpAuthInline({
   const [otpSent, setOtpSent] = useState(false);
   const [registerOtpSent, setRegisterOtpSent] = useState(false);
   const [resetOtpSent, setResetOtpSent] = useState(false);
+  const [needsProfileCompletion, setNeedsProfileCompletion] = useState(false);
+  const [verifiedEmail, setVerifiedEmail] = useState("");
   const toast = useToast();
   const [maskedEmail, setMaskedEmail] = useState<string | null>(null);
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
@@ -237,14 +239,61 @@ export function OtpAuthInline({
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ user?: { email?: string } }>("/auth/verify-otp", {
+      const res = await apiFetch<{ user?: { email?: string; full_name?: string; phone?: string } }>("/auth/verify-otp", {
         method: "POST",
         skipRefresh: true,
         body: JSON.stringify({ otp, ...(email ? { email } : {}) }),
       });
-      await onVerified(res?.user?.email || email);
+      const resolvedEmail = res?.user?.email || email;
+      const hasName = Boolean(res?.user?.full_name?.trim());
+      const hasPhone = Boolean(res?.user?.phone?.trim());
+      if (!hasName || !hasPhone) {
+        if (res?.user?.full_name) setFullName(res.user.full_name);
+        if (res?.user?.phone) setPhone(res.user.phone);
+        setVerifiedEmail(resolvedEmail);
+        setNeedsProfileCompletion(true);
+        setFieldErrs({});
+        setStatusNote("Email verified! Add your Full Name and Mobile Number to finish setting up your account.");
+        return;
+      }
+      await onVerified(resolvedEmail);
     } catch (err) {
       setError((err as Error).message || "Invalid verification code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompleteProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    const trimmedName = fullName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      errs.full_name = "Full name must be 2 to 150 characters.";
+    }
+    const cleanPhone = phone.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, "");
+    if (!phoneDigits) {
+      errs.phone = "Mobile number is required.";
+    } else if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      errs.phone = "Mobile number must contain 8 to 15 digits.";
+    }
+    setFieldErrs(errs);
+    if (Object.keys(errs).length > 0) {
+      setError("Please complete your Full Name and Mobile Number.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      await apiFetch("/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({ full_name: trimmedName, phone: cleanPhone }),
+      });
+      toast.success("Profile completed!");
+      await onVerified(verifiedEmail || email);
+    } catch (err) {
+      setError((err as Error).message || "Unable to save profile details.");
     } finally {
       setLoading(false);
     }
@@ -335,8 +384,8 @@ export function OtpAuthInline({
         </div>
       </div>
 
-      {/* Segmented Mode Switcher (hidden once OTP verification step is active) */}
-      {!(registerOtpSent || otpSent || resetOtpSent) && (
+      {/* Segmented Mode Switcher (hidden once OTP verification or profile completion step is active) */}
+      {!(registerOtpSent || otpSent || resetOtpSent || needsProfileCompletion) && (
         <div className="mt-5 grid grid-cols-1 gap-1.5 rounded-xl border border-white/10 bg-[#080D1B]/90 p-1 min-[380px]:grid-cols-3">
         <button
           type="button"
@@ -377,7 +426,68 @@ export function OtpAuthInline({
       </div>
       )}
 
-      {mode === "login" && (
+      {needsProfileCompletion ? (
+        <form onSubmit={handleCompleteProfile} noValidate className="mt-5 space-y-4">
+          <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+            <strong>{verifiedEmail || email}</strong> verified! Just add your name and mobile number to complete your participant profile.
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Full Name *</label>
+              <div className="relative">
+                <User className="absolute left-3.5 top-3 h-4 w-4 text-[#6B7691]" />
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={150}
+                  autoComplete="name"
+                  autoFocus
+                  value={fullName}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (fieldErrs.full_name) setFieldErrs({ ...fieldErrs, full_name: "" });
+                  }}
+                  placeholder="Aarav Sharma"
+                  className={errInputClass("full_name")}
+                />
+              </div>
+              {fieldErrs.full_name && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.full_name}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#AAB4C8]">Mobile Number *</label>
+              <PhoneInput
+                defaultCountry="IN"
+                international
+                countryCallingCodeEditable={false}
+                limitMaxLength
+                numberInputProps={{ maxLength: 18, required: true }}
+                value={phone || undefined}
+                onChange={(val) => {
+                  if (val && val.replace(/\D/g, "").length > 15) return;
+                  setPhone(val || "");
+                  if (fieldErrs.phone) setFieldErrs({ ...fieldErrs, phone: "" });
+                }}
+                placeholder="+91 98765 43210"
+                className={`pmrg-phone-input ${fieldErrs.phone ? "!border-rose-500/80" : ""}`}
+              />
+              {fieldErrs.phone && <p className="mt-1 text-[11px] text-rose-400">{fieldErrs.phone}</p>}
+            </div>
+          </div>
+          <div className="flex justify-end pt-1">
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+            >
+              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+              {loading ? "Saving Profile..." : "Save Profile & Continue"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {mode === "login" && (
         <form onSubmit={handlePasswordLogin} className="mt-5 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -902,6 +1012,8 @@ export function OtpAuthInline({
             </div>
           </form>
         )
+      )}
+        </>
       )}
     </div>
   );
