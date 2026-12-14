@@ -49,6 +49,7 @@ export interface Submission {
   review_status: string;
   score?: number | null;
   reviewer_notes?: string;
+  reviewed_at?: string | null;
   submitted_at: string;
   updated_at: string;
 }
@@ -396,4 +397,5 @@ export interface Registration {
   team?: TeamInfo;
   participants?: Participant[];
   payments?: PaymentRecord[];
+  submissions?: Submission[];
 }

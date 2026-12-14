@@ -161,13 +161,24 @@ export default function AdminDashboardPage() {
   const payFiltersRef = useRef(payFilters);
   payFiltersRef.current = payFilters;
   const [paymentExceptions, setPaymentExceptions] = useState<PaymentException[]>([]);
+  const [excPage, setExcPage] = useState(1);
   const [eventCfg, setEventCfg] = useState<EventConfig | null>(null);
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [categories, setCategories] = useState<ChallengeCategory[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [subPage, setSubPage] = useState(1);
+  const [subRoundFilter, setSubRoundFilter] = useState("");
+  const subRoundRef = useRef(subRoundFilter);
+  subRoundRef.current = subRoundFilter;
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
+  const [inqPage, setInqPage] = useState(1);
+  const [inqStatusFilter, setInqStatusFilter] = useState("");
+  const inqStatusRef = useRef(inqStatusFilter);
+  inqStatusRef.current = inqStatusFilter;
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [notifPage, setNotifPage] = useState(1);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [auditPage, setAuditPage] = useState(1);
 
   const [filters, setFilters] = useState({
     q: "",
@@ -325,8 +336,15 @@ export default function AdminDashboardPage() {
         setPayPage(page);
       })
       .catch(() => {});
-    apiFetch<{ exceptions: PaymentException[] }>("/admin/payments/exceptions?only_open=true&limit=25", { isAdmin: true })
-      .then((r) => setPaymentExceptions(r.exceptions || []))
+    loadPaymentExceptions(excPage);
+  };
+
+  const loadPaymentExceptions = (page = excPage) => {
+    apiFetch<{ exceptions: PaymentException[] }>(`/admin/payments/exceptions?only_open=true&page=${page}&limit=20`, { isAdmin: true })
+      .then((r) => {
+        setPaymentExceptions(r.exceptions || []);
+        setExcPage(page);
+      })
       .catch(() => {});
   };
 
@@ -348,25 +366,49 @@ export default function AdminDashboardPage() {
       .catch(() => {});
   };
 
-  const loadSubmissions = () => {
-    apiFetch<{ submissions: Submission[] }>("/admin/submissions", { isAdmin: true })
-      .then((r) => setSubmissions(r.submissions || []))
+  const loadSubmissions = (page = subPage, round = subRoundRef.current) => {
+    const params = new URLSearchParams({ page: String(page), limit: "20" });
+    if (round) params.set("round", round);
+    apiFetch<{ submissions: Submission[] }>(`/admin/submissions?${params.toString()}`, { isAdmin: true })
+      .then((r) => {
+        setSubmissions(r.submissions || []);
+        setSubPage(page);
+      })
       .catch(() => {});
   };
 
-  const loadInquiries = () => {
-    apiFetch<{ inquiries: ContactInquiry[] }>("/admin/inquiries", { isAdmin: true })
-      .then((r) => setInquiries(r.inquiries || []))
+  const loadInquiries = (page = inqPage, status = inqStatusRef.current) => {
+    const params = new URLSearchParams({ page: String(page), limit: "20" });
+    if (status) params.set("status", status);
+    apiFetch<{ inquiries: ContactInquiry[] }>(`/admin/inquiries?${params.toString()}`, { isAdmin: true })
+      .then((r) => {
+        setInquiries(r.inquiries || []);
+        setInqPage(page);
+      })
+      .catch(() => {});
+  };
+
+  const loadNotifications = (page = notifPage) => {
+    apiFetch<{ notifications: NotificationRecord[] }>(`/admin/notifications?page=${page}&limit=25`, { isAdmin: true })
+      .then((r) => {
+        setNotifications(r.notifications || []);
+        setNotifPage(page);
+      })
+      .catch(() => {});
+  };
+
+  const loadAuditLogs = (page = auditPage) => {
+    apiFetch<{ audit_logs: AuditLogRecord[] }>(`/admin/audit-logs?page=${page}&limit=25`, { isAdmin: true })
+      .then((r) => {
+        setAuditLogs(r.audit_logs || []);
+        setAuditPage(page);
+      })
       .catch(() => {});
   };
 
   const loadOperations = () => {
-    apiFetch<{ notifications: NotificationRecord[] }>("/admin/notifications", { isAdmin: true })
-      .then((r) => setNotifications(r.notifications || []))
-      .catch(() => {});
-    apiFetch<{ audit_logs: AuditLogRecord[] }>("/admin/audit-logs?limit=50", { isAdmin: true })
-      .then((r) => setAuditLogs(r.audit_logs || []))
-      .catch(() => {});
+    loadNotifications(notifPage);
+    loadAuditLogs(auditPage);
   };
 
   const handleReconcile = async (e: React.FormEvent) => {
@@ -1575,7 +1617,7 @@ export default function AdminDashboardPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => loadPayments(payPage)}
+                  onClick={() => loadPaymentExceptions(excPage)}
                   className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#AAB4C8] hover:text-white"
                 >
                   Refresh
@@ -1620,6 +1662,25 @@ export default function AdminDashboardPage() {
                   ))}
                 </div>
               )}
+              <div className="flex items-center justify-between text-xs text-[#AAB4C8] pt-2">
+                <button
+                  type="button"
+                  disabled={excPage <= 1}
+                  onClick={() => loadPaymentExceptions(excPage - 1)}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span>Page {excPage}</span>
+                <button
+                  type="button"
+                  disabled={paymentExceptions.length < 20}
+                  onClick={() => loadPaymentExceptions(excPage + 1)}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1640,7 +1701,14 @@ export default function AdminDashboardPage() {
           <AdminSubmissionsPanel
             submissions={submissions}
             canReview={canConfig}
-            onRefresh={loadSubmissions}
+            page={subPage}
+            roundFilter={subRoundFilter}
+            onPageChange={(nextPage) => loadSubmissions(nextPage, subRoundFilter)}
+            onFilterChange={(nextRound) => {
+              setSubRoundFilter(nextRound);
+              loadSubmissions(1, nextRound);
+            }}
+            onRefresh={() => loadSubmissions(subPage, subRoundFilter)}
           />
         )}
 
@@ -1649,7 +1717,14 @@ export default function AdminDashboardPage() {
           <AdminInquiriesPanel
             inquiries={inquiries}
             canEdit={canConfig}
-            onRefresh={loadInquiries}
+            page={inqPage}
+            statusFilter={inqStatusFilter}
+            onPageChange={(nextPage) => loadInquiries(nextPage, inqStatusFilter)}
+            onFilterChange={(nextStatus) => {
+              setInqStatusFilter(nextStatus);
+              loadInquiries(1, nextStatus);
+            }}
+            onRefresh={() => loadInquiries(inqPage, inqStatusFilter)}
           />
         )}
 
@@ -1659,6 +1734,10 @@ export default function AdminDashboardPage() {
             notifications={notifications}
             auditLogs={auditLogs}
             canSend={canConfig}
+            notifPage={notifPage}
+            auditPage={auditPage}
+            onNotifPageChange={(nextPage) => loadNotifications(nextPage)}
+            onAuditPageChange={(nextPage) => loadAuditLogs(nextPage)}
             onRefresh={loadOperations}
           />
         )}

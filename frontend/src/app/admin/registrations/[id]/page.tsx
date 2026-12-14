@@ -299,8 +299,10 @@ export default function AdminRegistrationDetailPage() {
             <AdminRegistrationDetailCard
               reg={reg}
               canGatePayment={Boolean(canGatePayment)}
+              canReviewSubmissions={Boolean(admin?.role === "super_admin" || admin?.role === "event_manager")}
               gateBusy={gateBusy}
               onClose={() => router.push("/admin?tab=registrations")}
+              onRefresh={() => void loadRegistration()}
               onOpenDeadlineModal={(action) => setDeadlineOpen(action)}
               onRunGateAction={(payload) => void runGateAction(payload)}
             />

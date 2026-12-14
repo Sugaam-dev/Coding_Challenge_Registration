@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
@@ -12,7 +13,7 @@ import {
   Submission,
 } from "@/types";
 import { ChallengeCollectionsManager } from "./ChallengePointEditors";
-import { Award, CheckCircle2, Mail, MessageSquare, Plus, Shield, Trash2 } from "lucide-react";
+import { Award, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Mail, MessageSquare, Plus, Shield, Trash2 } from "lucide-react";
 
 interface ChallengesPanelProps {
   challenges: Challenge[];
@@ -556,16 +557,27 @@ export function AdminChallengesPanel({
 interface InquiriesPanelProps {
   inquiries: ContactInquiry[];
   canEdit: boolean;
+  page: number;
+  statusFilter: string;
+  onPageChange: (page: number) => void;
+  onFilterChange: (status: string) => void;
   onRefresh: () => void;
 }
 
-export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: InquiriesPanelProps) {
+export function AdminInquiriesPanel({
+  inquiries,
+  canEdit,
+  page,
+  statusFilter,
+  onPageChange,
+  onFilterChange,
+  onRefresh,
+}: InquiriesPanelProps) {
   const toast = useToast();
-  const [filter, setFilter] = useState<string>("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [inqErr, setInqErr] = useState<string | null>(null);
 
-  const visible = filter ? inquiries.filter((i) => i.status === filter) : inquiries;
+  const visible = inquiries;
 
   const updateStatus = async (id: string, status: string) => {
     setInqErr(null);
@@ -591,16 +603,25 @@ export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: Inquiries
           <MessageSquare className="h-4 w-4 text-[#00D4FF]" />
           <h2 className="text-lg font-bold text-white">Contact Inquiries ({visible.length})</h2>
         </div>
-        <select
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          className="rounded-xl border border-white/15 bg-[#0E162B] px-3 py-1.5 text-xs text-white"
-        >
-          <option value="">All Statuses</option>
-          <option value="NEW">NEW</option>
-          <option value="IN_PROGRESS">IN_PROGRESS</option>
-          <option value="RESOLVED">RESOLVED</option>
-        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => onFilterChange(e.target.value)}
+            className="rounded-xl border border-white/15 bg-[#0E162B] px-3 py-1.5 text-xs text-white"
+          >
+            <option value="">All Statuses</option>
+            <option value="NEW">NEW</option>
+            <option value="IN_PROGRESS">IN_PROGRESS</option>
+            <option value="RESOLVED">RESOLVED</option>
+          </select>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-[#AAB4C8] hover:text-white"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
       {inqErr && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">{inqErr}</p>}
 
@@ -654,6 +675,26 @@ export function AdminInquiriesPanel({ inquiries, canEdit, onRefresh }: Inquiries
           ))
         )}
       </div>
+
+      <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span>Page {page}</span>
+        <button
+          type="button"
+          disabled={inquiries.length < 20}
+          onClick={() => onPageChange(page + 1)}
+          className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
     </div>
   );
 }
@@ -662,10 +703,23 @@ interface OperationsPanelProps {
   notifications: NotificationRecord[];
   auditLogs: AuditLogRecord[];
   canSend: boolean;
+  notifPage: number;
+  auditPage: number;
+  onNotifPageChange: (page: number) => void;
+  onAuditPageChange: (page: number) => void;
   onRefresh: () => void;
 }
 
-export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefresh }: OperationsPanelProps) {
+export function AdminOperationsPanel({
+  notifications,
+  auditLogs,
+  canSend,
+  notifPage,
+  auditPage,
+  onNotifPageChange,
+  onAuditPageChange,
+  onRefresh,
+}: OperationsPanelProps) {
   const toast = useToast();
   const [form, setForm] = useState({
     recipient_email: "",
@@ -798,8 +852,8 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="glass-panel rounded-2xl p-5">
-          <h3 className="text-sm font-bold text-white mb-3">Recent Email Logs ({notifications.length})</h3>
+        <div className="glass-panel rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-bold text-white">Recent Email Logs ({notifications.length})</h3>
           <div className="max-h-80 overflow-y-auto space-y-2 text-xs">
             {notifications.map((n) => (
               <div key={n.id} className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-3">
@@ -811,10 +865,29 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
               </div>
             ))}
           </div>
+          <div className="flex items-center justify-between text-xs text-[#AAB4C8] pt-1">
+            <button
+              type="button"
+              disabled={notifPage <= 1}
+              onClick={() => onNotifPageChange(notifPage - 1)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span>Page {notifPage}</span>
+            <button
+              type="button"
+              disabled={notifications.length < 25}
+              onClick={() => onNotifPageChange(notifPage + 1)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         </div>
 
-        <div className="glass-panel rounded-2xl p-5">
-          <div className="flex items-center gap-2 mb-3">
+        <div className="glass-panel rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-[#00D4FF]" />
             <h3 className="text-sm font-bold text-white">Recent Audit Logs ({auditLogs.length})</h3>
           </div>
@@ -831,6 +904,25 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
               </div>
             ))}
           </div>
+          <div className="flex items-center justify-between text-xs text-[#AAB4C8] pt-1">
+            <button
+              type="button"
+              disabled={auditPage <= 1}
+              onClick={() => onAuditPageChange(auditPage - 1)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span>Page {auditPage}</span>
+            <button
+              type="button"
+              disabled={auditLogs.length < 25}
+              onClick={() => onAuditPageChange(auditPage + 1)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -840,19 +932,29 @@ export function AdminOperationsPanel({ notifications, auditLogs, canSend, onRefr
 interface SubmissionsPanelProps {
   submissions: Submission[];
   canReview: boolean;
+  page: number;
+  roundFilter: string;
+  onPageChange: (page: number) => void;
+  onFilterChange: (round: string) => void;
   onRefresh: () => void;
 }
 
-export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: SubmissionsPanelProps) {
+export function AdminSubmissionsPanel({
+  submissions,
+  canReview,
+  page,
+  roundFilter,
+  onPageChange,
+  onFilterChange,
+  onRefresh,
+}: SubmissionsPanelProps) {
   const toast = useToast();
-  const [roundFilter, setRoundFilter] = useState<string>("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [scores, setScores] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [reviewErrs, setReviewErrs] = useState<Record<string, string>>({});
 
-  const visible = roundFilter
-    ? submissions.filter((s) => String(s.round_number) === roundFilter)
-    : submissions;
+  const visible = submissions;
 
   const review = async (id: string, status: string) => {
     const rawScore = scores[id];
@@ -893,15 +995,24 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
           <Award className="h-4 w-4 text-[#00D4FF]" />
           <h2 className="text-lg font-bold text-white">Submissions & Shortlisting ({visible.length})</h2>
         </div>
-        <select
-          value={roundFilter}
-          onChange={(e) => setRoundFilter(e.target.value)}
-          className="rounded-xl border border-white/15 bg-[#0E162B] px-3 py-1.5 text-xs text-white"
-        >
-          <option value="">All Rounds</option>
-          <option value="1">Round 1 (Pitch)</option>
-          <option value="2">Round 2 (Prototype)</option>
-        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={roundFilter}
+            onChange={(e) => onFilterChange(e.target.value)}
+            className="rounded-xl border border-white/15 bg-[#0E162B] px-3 py-1.5 text-xs text-white"
+          >
+            <option value="">All Rounds</option>
+            <option value="1">Round 1 (Pitch)</option>
+            <option value="2">Round 2 (Prototype)</option>
+          </select>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-[#AAB4C8] hover:text-white"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
 
       {visible.length === 0 ? (
@@ -910,93 +1021,169 @@ export function AdminSubmissionsPanel({ submissions, canReview, onRefresh }: Sub
         </div>
       ) : (
         <div className="space-y-3">
-          {visible.map((sub) => (
-            <div key={sub.id} className="glass-panel rounded-2xl p-5 space-y-3 text-xs">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
-                    ROUND {sub.round_number} • {sub.challenge_sector}
-                  </span>
-                  <h3 className="mt-1.5 text-sm font-bold text-white">{sub.title}</h3>
-                  <p className="text-[#AAB4C8]">
-                    {sub.registration_code} • {sub.team_name || sub.team_leader_email}
-                  </p>
-                </div>
-                <span className="rounded-full bg-white/10 px-3 py-1 font-semibold text-[#00D4FF]">
-                  {sub.review_status}{sub.score != null ? ` • ${sub.score}/100` : ""}
-                </span>
-              </div>
+          {visible.map((sub) => {
+            const isExpanded = expandedId === sub.id;
+            return (
+              <div key={sub.id} className="glass-panel rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Link
+                    href={`/admin/registrations/${sub.registration_id}`}
+                    className="group min-w-0 flex-1 space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF]">
+                        ROUND {sub.round_number} • {sub.challenge_sector}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#8B97B2]">{sub.registration_code}</span>
+                      <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] text-[#DCE3F2]">
+                        {sub.team_name ? `Team: ${sub.team_name}` : "Individual"}
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white group-hover:text-[#00D4FF] transition-colors">
+                      {sub.team_name || sub.team_leader_email} — <span className="font-semibold text-[#DCE3F2]">{sub.title}</span>
+                    </h3>
+                    <p className="text-[#AAB4C8]">
+                      Leader: {sub.team_leader_email}
+                      {sub.submitted_at ? ` • Submitted ${new Date(sub.submitted_at).toLocaleString("en-IN")}` : ""}
+                    </p>
+                  </Link>
 
-              <p className="rounded-xl bg-[#080D1B] p-3 text-[#DCE3F2]">{sub.summary}</p>
-
-              <div className="flex flex-wrap gap-3">
-                {sub.pitch_url && (
-                  <a href={sub.pitch_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
-                    Pitch Document
-                  </a>
-                )}
-                {sub.repo_url && (
-                  <a href={sub.repo_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
-                    GitHub Repo
-                  </a>
-                )}
-                {sub.demo_video_url && (
-                  <a href={sub.demo_video_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
-                    Demo Video
-                  </a>
-                )}
-                {sub.live_url && (
-                  <a href={sub.live_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
-                    Live URL
-                  </a>
-                )}
-              </div>
-
-              {canReview && (
-                <div className="space-y-2 border-t border-white/10 pt-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      placeholder="Score (0-100)"
-                      value={scores[sub.id] ?? (sub.score ?? "")}
-                      onChange={(e) => {
-                        setScores({ ...scores, [sub.id]: e.target.value });
-                        if (reviewErrs[sub.id]) setReviewErrs({ ...reviewErrs, [sub.id]: "" });
-                      }}
-                      className={`w-28 rounded-lg border px-2.5 py-1.5 text-white ${reviewErrs[sub.id] ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
-                    />
-                    <input
-                      type="text"
-                      maxLength={2000}
-                      placeholder="Reviewer feedback notes (optional, max 2000 chars)"
-                      value={notes[sub.id] ?? sub.reviewer_notes ?? ""}
-                      onChange={(e) => setNotes({ ...notes, [sub.id]: e.target.value })}
-                      className="w-full min-w-0 sm:flex-1 sm:min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
-                    />
-                    {["SHORTLISTED", "WAITLISTED", "NOT_SELECTED", "FINALIST", "WINNER"].map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => review(sub.id, st)}
-                        className={`rounded-lg px-2.5 py-1.5 font-semibold ${
-                          sub.review_status === st
-                            ? "bg-[#00D4FF] text-[#080D1B]"
-                            : "border border-white/15 text-[#AAB4C8] hover:text-white"
-                        }`}
-                      >
-                        {st}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="rounded-full bg-white/10 px-3 py-1 font-semibold text-[#00D4FF]">
+                      {sub.review_status}{sub.score != null ? ` • ${sub.score}/100` : ""}
+                    </span>
+                    <Link
+                      href={`/admin/registrations/${sub.registration_id}`}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-3 py-1.5 font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/20"
+                    >
+                      Full Details <ExternalLink className="h-3 w-3" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isExpanded ? null : sub.id)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 px-3 py-1.5 text-[#AAB4C8] hover:text-white"
+                    >
+                      {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      {isExpanded ? "Hide" : "Quick Review"}
+                    </button>
                   </div>
-                  {reviewErrs[sub.id] && <p className="text-[11px] text-rose-400">{reviewErrs[sub.id]}</p>}
                 </div>
-              )}
-            </div>
-          ))}
+
+                {isExpanded && (
+                  <div className="space-y-3 border-t border-white/10 pt-3">
+                    <div className="rounded-xl bg-[#080D1B] p-3 space-y-2 text-[#DCE3F2]">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#AAB4C8]">Solution Summary</p>
+                      <p className="whitespace-pre-line leading-relaxed">{sub.summary}</p>
+                    </div>
+
+                    {(sub.setup_notes || sub.test_results) && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {sub.setup_notes && (
+                          <div className="rounded-xl border border-white/10 bg-[#080D1B] p-3 space-y-1">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#00D4FF]">Setup &amp; Run Notes</p>
+                            <p className="whitespace-pre-line text-[#DCE3F2] leading-relaxed">{sub.setup_notes}</p>
+                          </div>
+                        )}
+                        {sub.test_results && (
+                          <div className="rounded-xl border border-white/10 bg-[#080D1B] p-3 space-y-1">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Test Results &amp; Evidence</p>
+                            <p className="whitespace-pre-line text-[#DCE3F2] leading-relaxed">{sub.test_results}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-3">
+                      {sub.pitch_url && (
+                        <a href={sub.pitch_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                          Pitch Document
+                        </a>
+                      )}
+                      {sub.repo_url && (
+                        <a href={sub.repo_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                          GitHub Repo
+                        </a>
+                      )}
+                      {sub.demo_video_url && (
+                        <a href={sub.demo_video_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                          Demo Video
+                        </a>
+                      )}
+                      {sub.live_url && (
+                        <a href={sub.live_url} target="_blank" rel="noopener noreferrer" className="text-[#00D4FF] underline">
+                          Live URL
+                        </a>
+                      )}
+                    </div>
+
+                    {canReview && (
+                      <div className="space-y-2 border-t border-white/10 pt-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            placeholder="Score (0-100)"
+                            value={scores[sub.id] ?? (sub.score ?? "")}
+                            onChange={(e) => {
+                              setScores({ ...scores, [sub.id]: e.target.value });
+                              if (reviewErrs[sub.id]) setReviewErrs({ ...reviewErrs, [sub.id]: "" });
+                            }}
+                            className={`w-28 rounded-lg border px-2.5 py-1.5 text-white ${reviewErrs[sub.id] ? "border-rose-500/80 bg-rose-500/5" : "border-white/15 bg-[#080D1B]"}`}
+                          />
+                          <input
+                            type="text"
+                            maxLength={2000}
+                            placeholder="Reviewer feedback notes (optional, max 2000 chars)"
+                            value={notes[sub.id] ?? sub.reviewer_notes ?? ""}
+                            onChange={(e) => setNotes({ ...notes, [sub.id]: e.target.value })}
+                            className="w-full min-w-0 sm:flex-1 sm:min-w-[180px] rounded-lg border border-white/15 bg-[#080D1B] px-2.5 py-1.5 text-white"
+                          />
+                          {["UNDER_REVIEW", "SHORTLISTED", "WAITLISTED", "NOT_SELECTED", "FINALIST", "WINNER"].map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => review(sub.id, st)}
+                              className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                                sub.review_status === st
+                                  ? "bg-[#00D4FF] text-[#080D1B]"
+                                  : "border border-white/15 text-[#AAB4C8] hover:text-white"
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                        {reviewErrs[sub.id] && <p className="text-[11px] text-rose-400">{reviewErrs[sub.id]}</p>}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
+
+      <div className="flex items-center justify-between text-xs text-[#AAB4C8]">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span>Page {page}</span>
+        <button
+          type="button"
+          disabled={submissions.length < 20}
+          onClick={() => onPageChange(page + 1)}
+          className="rounded-lg border border-white/15 px-3 py-1.5 disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
     </div>
   );
 }

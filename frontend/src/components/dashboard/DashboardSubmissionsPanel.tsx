@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { Challenge, PaymentRecord, Registration, Submission } from "@/types";
-import { AlertCircle, Award, CheckCircle2, ClipboardCheck, Clock, CreditCard, Loader2, Lock, Send, Trophy, X } from "lucide-react";
+import { AlertCircle, Award, CheckCircle2, ClipboardCheck, Clock, CreditCard, ExternalLink, Loader2, Lock, Pencil, Send, Trophy, X } from "lucide-react";
 
 const IS_DEV_MODE = process.env.NEXT_PUBLIC_APP_ENV !== "production";
 const HTTP_URL_RE = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
@@ -33,6 +33,8 @@ export function DashboardSubmissionsPanel({
   });
   const [subErrs, setSubErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [editingR1, setEditingR1] = useState(false);
+  const [editingR2, setEditingR2] = useState(false);
   const [selCheckoutOpen, setSelCheckoutOpen] = useState(false);
   const [selCheckoutOrder, setSelCheckoutOrder] = useState<PaymentRecord | null>(null);
   const [selCheckoutErr, setSelCheckoutErr] = useState<string | null>(null);
@@ -118,6 +120,8 @@ export function DashboardSubmissionsPanel({
         ),
       });
       toast.success(`Round ${roundNumber} solution saved.`);
+      if (roundNumber === 1) setEditingR1(false);
+      else setEditingR2(false);
       loadSubs();
     } catch (err) {
       toast.error((err as Error).message || "Submission failed.");
@@ -220,9 +224,11 @@ export function DashboardSubmissionsPanel({
   const evaluatedRoundLabel =
     Boolean(s2) || r2Status !== "" ? "Round 2 — Prototype & Demo" : "Round 1 — Problem Pitch";
   const stageEvaluated = isWinner || isFinalist || isRejectedStage || isWaitlistedStage;
-  const canEditR1 = r1Unlocked && !stageEvaluated && selStatus !== "SHORTLISTED" && r1Status !== "SHORTLISTED";
+  const r1Reviewed = Boolean(s1 && (r1Status !== "SUBMITTED" || s1.reviewed_at || s1.score != null));
+  const r2Reviewed = Boolean(s2 && (r2Status !== "SUBMITTED" || s2.reviewed_at || s2.score != null));
+  const canEditR1 = r1Unlocked && !stageEvaluated && !r1Reviewed && selStatus === "NONE" && !s2;
   const showR2Content = r2Unlocked || Boolean(s2);
-  const canEditR2 = r2Unlocked && !stageEvaluated;
+  const canEditR2 = r2Unlocked && !stageEvaluated && !r2Reviewed;
 
   return (
     <div className="space-y-6">
@@ -330,6 +336,18 @@ export function DashboardSubmissionsPanel({
           </div>
         ) : (
           <>
+            {s1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-[#DCE3F2]">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                  <span>
+                    <strong className="text-emerald-200">You have submitted Round 1</strong>
+                    {s1.submitted_at ? ` on ${new Date(s1.submitted_at).toLocaleString("en-IN")}` : ""}.
+                    {!canEditR1 ? " Editing is locked because judge review has started or completed." : ""}
+                  </span>
+                </div>
+              </div>
+            )}
             {s1?.reviewer_notes && (
               <div className="rounded-xl border border-[#00D4FF]/25 bg-[#00D4FF]/5 px-4 py-3 text-[#DCE3F2]">
                 <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#00D4FF]">
@@ -338,6 +356,53 @@ export function DashboardSubmissionsPanel({
                 <p className="leading-relaxed">{s1.reviewer_notes}</p>
               </div>
             )}
+            {s1 && (!editingR1 || !canEditR1) ? (
+              <div className="rounded-xl border border-white/10 bg-[#080D1B]/90 p-5 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider text-[#8B97B2]">Solution Title</p>
+                    <p className="mt-1 text-sm font-bold text-white break-words">{s1.title}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider text-[#8B97B2]">Document URL</p>
+                    {s1.pitch_url ? (
+                      <a
+                        href={s1.pitch_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1.5 text-[#00D4FF] hover:underline break-all"
+                      >
+                        {s1.pitch_url} <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                      </a>
+                    ) : (
+                      <p className="mt-1 text-[#AAB4C8]">—</p>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-[#8B97B2]">Solution Summary &amp; Architecture Approach</p>
+                  <p className="mt-1.5 max-h-56 overflow-y-auto whitespace-pre-line break-words rounded-lg border border-white/10 bg-white/[0.02] p-3 text-[#DCE3F2] leading-relaxed">
+                    {s1.summary}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {canEditR1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditingR1(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-4 py-2 font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/20"
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Edit Submission
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#AAB4C8]">
+                      <Lock className="h-3.5 w-3.5 text-[#00D4FF]" /> Round 1 pitch is locked after review begins.
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+            <>
             {((challenge?.submission_guide?.round1_checklist?.length ?? 0) > 0 ||
               (challenge?.judging_rubric?.length ?? 0) > 0) && (
               <div className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-4 space-y-2.5 text-[11px] text-[#AAB4C8]">
@@ -432,18 +497,32 @@ export function DashboardSubmissionsPanel({
               </div>
             </div>
             {canEditR1 ? (
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-60"
-              >
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                {busy ? "Submitting..." : s1 ? "Update Round 1 Pitch" : "Submit Round 1 Pitch"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  {busy ? "Submitting..." : s1 ? "Save Round 1 Changes" : "Submit Round 1 Pitch"}
+                </button>
+                {s1 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setEditingR1(false)}
+                    className="rounded-xl border border-white/15 px-4 py-2 text-[#AAB4C8] hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#AAB4C8]">
                 <Lock className="h-3.5 w-3.5 text-[#00D4FF]" /> Round 1 pitch is locked after evaluation.
               </div>
+            )}
+            </>
             )}
           </>
         )}
@@ -473,6 +552,18 @@ export function DashboardSubmissionsPanel({
           </div>
         ) : (
           <>
+            {s2 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-[#DCE3F2]">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                  <span>
+                    <strong className="text-emerald-200">You have submitted Round 2</strong>
+                    {s2.submitted_at ? ` on ${new Date(s2.submitted_at).toLocaleString("en-IN")}` : ""}.
+                    {!canEditR2 ? " Editing is locked because judge review has started or completed." : ""}
+                  </span>
+                </div>
+              </div>
+            )}
             {s2?.reviewer_notes && (
               <div className="rounded-xl border border-[#00D4FF]/25 bg-[#00D4FF]/5 px-4 py-3 text-[#DCE3F2]">
                 <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#00D4FF]">
@@ -481,6 +572,69 @@ export function DashboardSubmissionsPanel({
                 <p className="leading-relaxed">{s2.reviewer_notes}</p>
               </div>
             )}
+            {s2 && (!editingR2 || !canEditR2) ? (
+              <div className="rounded-xl border border-white/10 bg-[#080D1B]/90 p-5 space-y-4">
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-[#8B97B2]">Prototype Title</p>
+                  <p className="mt-1 text-sm font-bold text-white break-words">{s2.title}</p>
+                </div>
+                <div className="flex flex-wrap gap-4">
+                  {s2.repo_url && (
+                    <a href={s2.repo_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[#00D4FF] hover:underline">
+                      GitHub Repository <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  {s2.demo_video_url && (
+                    <a href={s2.demo_video_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[#00D4FF] hover:underline">
+                      3-Min Demo Video <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  {s2.live_url && (
+                    <a href={s2.live_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[#00D4FF] hover:underline">
+                      Live Deployed URL <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-[#8B97B2]">Technical Summary</p>
+                  <p className="mt-1.5 max-h-56 overflow-y-auto whitespace-pre-line break-words rounded-lg border border-white/10 bg-white/[0.02] p-3 text-[#DCE3F2] leading-relaxed">
+                    {s2.summary}
+                  </p>
+                </div>
+                {(s2.setup_notes || s2.test_results) && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {s2.setup_notes && (
+                      <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#00D4FF]">Setup &amp; Run Notes</p>
+                        <p className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-[#DCE3F2]">{s2.setup_notes}</p>
+                      </div>
+                    )}
+                    {s2.test_results && (
+                      <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Test Results</p>
+                        <p className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-[#DCE3F2]">{s2.test_results}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {canEditR2 ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditingR2(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-4 py-2 font-semibold text-[#00D4FF] hover:bg-[#00D4FF]/20"
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Edit Submission
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#AAB4C8]">
+                      <Lock className="h-3.5 w-3.5 text-[#00D4FF]" /> Round 2 prototype is locked after review begins.
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+            <>
             {((challenge?.submission_guide?.round2_checklist?.length ?? 0) > 0 ||
               (challenge?.sample_test_inputs?.length ?? 0) > 0 ||
               Boolean(challenge?.submission_guide?.tech_rules)) && (
@@ -631,17 +785,31 @@ export function DashboardSubmissionsPanel({
               </div>
             </div>
             {canEditR2 ? (
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-50"
-              >
-                <Send className="h-3.5 w-3.5" /> {s2 ? "Update Round 2 Prototype" : "Submit Round 2 Prototype"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#00D4FF] px-5 py-2 font-bold text-[#080D1B] disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" /> {s2 ? "Save Round 2 Changes" : "Submit Round 2 Prototype"}
+                </button>
+                {s2 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setEditingR2(false)}
+                    className="rounded-xl border border-white/15 px-4 py-2 text-[#AAB4C8] hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#AAB4C8]">
                 <Lock className="h-3.5 w-3.5 text-[#00D4FF]" /> Round 2 prototype is locked after evaluation.
               </div>
+            )}
+            </>
             )}
           </>
         )}
