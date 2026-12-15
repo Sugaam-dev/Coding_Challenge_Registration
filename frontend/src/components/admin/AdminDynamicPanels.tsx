@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import { triggerPublicRevalidation } from "@/services/eventService";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   AuditLogRecord,
@@ -115,6 +116,7 @@ export function AdminChallengesPanel({
       setCatErrors({});
       setMsg("Category created.");
       onRefreshCategories();
+      void triggerPublicRevalidation();
     } catch (err) {
       setMsg((err as Error).message || "Failed to create category.");
     }
@@ -125,6 +127,7 @@ export function AdminChallengesPanel({
       await apiFetch(`/admin/challenge-categories/${slug}`, { method: "DELETE", isAdmin: true });
       setMsg("Category deleted.");
       onRefreshCategories();
+      void triggerPublicRevalidation();
     } catch (err) {
       setMsg((err as Error).message || "Failed to delete category.");
     }
@@ -187,6 +190,7 @@ export function AdminChallengesPanel({
         setEditingSlug(res.challenge.slug);
         setMsg("Core challenge created. You can now add points, rubric criteria, samples, and checklists below.");
         onRefresh();
+        void triggerPublicRevalidation(res.challenge.slug);
         return;
       } else if (editingSlug) {
         await apiFetch(`/admin/challenges/${editingSlug}`, {
@@ -196,6 +200,7 @@ export function AdminChallengesPanel({
         });
         setMsg("Core challenge info saved.");
         onRefresh();
+        void triggerPublicRevalidation(editingSlug);
       }
     } catch (err) {
       setMsg((err as Error).message || "Failed to save challenge.");
@@ -210,6 +215,7 @@ export function AdminChallengesPanel({
       });
       setMsg(res.deactivated ? "Challenge has existing registrations — marked inactive." : "Challenge deleted.");
       onRefresh();
+      void triggerPublicRevalidation(slug);
     } catch (err) {
       setMsg((err as Error).message || "Failed to delete challenge.");
     }
@@ -504,7 +510,13 @@ export function AdminChallengesPanel({
       )}
 
       {editingSlug && canEdit && (
-        <ChallengeCollectionsManager slug={editingSlug} onMutated={onRefresh} />
+        <ChallengeCollectionsManager
+          slug={editingSlug}
+          onMutated={() => {
+            onRefresh();
+            void triggerPublicRevalidation(editingSlug);
+          }}
+        />
       )}
 
       <div className="grid gap-4 md:grid-cols-2">

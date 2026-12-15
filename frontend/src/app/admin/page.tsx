@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, apiFetch, getApiBaseUrl, keepAliveSession, markSessionRefreshed } from "@/lib/api";
+import { triggerPublicRevalidation } from "@/services/eventService";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   AdminUser,
@@ -256,19 +257,56 @@ export default function AdminDashboardPage() {
       });
   }, [router]);
 
-  // Live background sync (30s interval + 5s-debounced focus/visibility refresh)
+  // Real-time SSE sync + 5s-debounced focus/visibility fallback
   const lastAdminSyncRef = useRef<number>(0);
   useEffect(() => {
     if (!admin) return;
+    const canSeePayments = admin.role === "super_admin" || admin.role === "finance_manager";
     const syncAll = () => {
       loadOverview();
       loadRegistrations();
       loadSubmissions();
       loadInquiries();
-      if (admin.role === "super_admin" || admin.role === "finance_manager") {
+      if (canSeePayments) {
         loadPayments();
       }
     };
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`${getApiBaseUrl()}/admin/stream`, {
+        withCredentials: true,
+      });
+      es.addEventListener("update", (evt) => {
+        lastAdminSyncRef.current = Date.now();
+        let eventName = "";
+        try {
+          const parsed = JSON.parse((evt as MessageEvent).data || "{}") as { type?: string };
+          eventName = parsed.type || "";
+        } catch {}
+
+        if (eventName === "registrations_updated") {
+          loadOverview();
+          loadRegistrations();
+        } else if (eventName === "payments_updated") {
+          loadOverview();
+          loadRegistrations();
+          if (canSeePayments) loadPayments();
+        } else if (eventName === "submissions_updated") {
+          loadOverview();
+          loadSubmissions();
+        } else if (eventName === "inquiries_updated") {
+          loadInquiries();
+        } else if (eventName === "event_updated") {
+          loadOverview();
+          loadChallenges();
+          loadCategories();
+        } else {
+          syncAll();
+        }
+      });
+    } catch {
+      // Fallback to focus/visibility sync
+    }
     const refreshLive = () => {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
@@ -276,16 +314,10 @@ export default function AdminDashboardPage() {
       lastAdminSyncRef.current = now;
       syncAll();
     };
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        lastAdminSyncRef.current = Date.now();
-        syncAll();
-      }
-    }, 30000);
     window.addEventListener("focus", refreshLive);
     document.addEventListener("visibilitychange", refreshLive);
     return () => {
-      clearInterval(timer);
+      es?.close();
       window.removeEventListener("focus", refreshLive);
       document.removeEventListener("visibilitychange", refreshLive);
     };
@@ -1755,12 +1787,24 @@ export default function AdminDashboardPage() {
 
         {/* PRICING & TIERS TAB (Dedicated Finance/Event Normalized APIs) */}
         {tab === "pricing" && (canConfig || canFinance) && eventCfg && (
-          <AdminPricingPanel eventCfg={eventCfg} onEventUpdated={(updated) => setEventCfg(updated)} />
+          <AdminPricingPanel
+            eventCfg={eventCfg}
+            onEventUpdated={(updated) => {
+              setEventCfg(updated);
+              void triggerPublicRevalidation();
+            }}
+          />
         )}
 
         {/* EVENT CONFIG TAB (Scoped Saves + Normalized Timeline & FAQ CRUD) */}
         {tab === "config" && canConfig && eventCfg && (
-          <AdminEventConfigPanel eventCfg={eventCfg} onEventUpdated={(updated) => setEventCfg(updated)} />
+          <AdminEventConfigPanel
+            eventCfg={eventCfg}
+            onEventUpdated={(updated) => {
+              setEventCfg(updated);
+              void triggerPublicRevalidation();
+            }}
+          />
         )}
       </main>
 

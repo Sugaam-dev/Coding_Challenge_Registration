@@ -9,7 +9,7 @@ import { Footer } from "@/components/layout/Footer";
 import { useAuth } from "@/hooks/useAuth";
 import { useCurrentEvent } from "@/hooks/useCurrentEvent";
 import { useToast } from "@/components/ui/ToastProvider";
-import { apiFetch, downloadProtectedFile } from "@/lib/api";
+import { apiFetch, downloadProtectedFile, getApiBaseUrl } from "@/lib/api";
 import { launchCashfreeCheckout } from "@/lib/cashfree";
 import { OtpAuthInline } from "@/features/registration/OtpAuthInline";
 import { DashboardSubmissionsPanel } from "@/components/dashboard/DashboardSubmissionsPanel";
@@ -70,6 +70,7 @@ export default function ParticipantDashboardPage() {
   const [pdfBusy, setPdfBusy] = useState(false);
   const setPdfError = (m: string | null) => { if (m) toast.error(m); };
   const lastDashSyncRef = useRef<number>(0);
+  const [liveSyncTick, setLiveSyncTick] = useState(0);
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 30000);
@@ -149,13 +150,21 @@ export default function ParticipantDashboardPage() {
       }
     }
 
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`${getApiBaseUrl()}/registrations/stream`, {
+        withCredentials: true,
+      });
+      es.addEventListener("update", () => {
         lastDashSyncRef.current = Date.now();
         loadRegistrations(true);
+        setLiveSyncTick((n) => n + 1);
         void refetchEvent();
-      }
-    }, 30000);
+      });
+    } catch {
+      // Fallback to focus/visibility sync
+    }
+
     const onFocusOrVisible = () => {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
@@ -167,7 +176,7 @@ export default function ParticipantDashboardPage() {
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
-      clearInterval(interval);
+      es?.close();
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
@@ -783,6 +792,7 @@ export default function ParticipantDashboardPage() {
                   reg={primaryReg}
                   challenge={(eventData?.challenges || []).find((c) => c.slug === primaryReg.challenge_slug)}
                   onRefresh={loadRegistrations}
+                  syncTick={liveSyncTick}
                 />
 
                 {/* Submission Roadmap Architecture (Live Event Timeline) */}

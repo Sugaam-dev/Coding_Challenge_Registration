@@ -66,6 +66,7 @@ export function Footer() {
             <h3 className="text-xs font-semibold uppercase tracking-widest text-white">Participation</h3>
             <ul className="mt-4 space-y-2.5 text-sm text-[#AAB4C8]">
               <li><Link href="/register" className="hover:text-white">Register Now</Link></li>
+              <li><Link href="/payment" className="hover:text-white">Fees &amp; Payment</Link></li>
               <li><Link href="/dashboard" className="hover:text-white">Participant Dashboard</Link></li>
               <li><Link href="/contact" className="hover:text-white">Contact Organisers</Link></li>
               <li><Link href="/terms" className="hover:text-white">Terms &amp; Conditions</Link></li>

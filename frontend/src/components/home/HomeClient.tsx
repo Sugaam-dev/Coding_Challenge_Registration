@@ -79,8 +79,12 @@ function CountdownBanner({ targetIso }: { targetIso: string }) {
   );
 }
 
-export function HomeClient() {
-  const { data, isLoading, isError, refetch } = useCurrentEvent();
+interface HomeClientProps {
+  initialData?: import("@/services/eventService").CurrentEventPayload | null;
+}
+
+export function HomeClient({ initialData }: HomeClientProps) {
+  const { data, isLoading, isError, refetch } = useCurrentEvent(initialData);
   const event = data?.event;
   const challenges = data?.challenges ?? [];
   const categories = data?.categories ?? [];

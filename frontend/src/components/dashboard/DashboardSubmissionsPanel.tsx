@@ -14,10 +14,12 @@ export function DashboardSubmissionsPanel({
   reg,
   challenge,
   onRefresh,
+  syncTick = 0,
 }: {
   reg: Registration;
   challenge?: Challenge;
   onRefresh: () => void;
+  syncTick?: number;
 }) {
   const toast = useToast();
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -73,7 +75,7 @@ export function DashboardSubmissionsPanel({
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
-  }, [reg.id, reg.selection_status, reg.selection_paid_amount]);
+  }, [reg.id, reg.selection_status, reg.selection_paid_amount, syncTick]);
 
   const selFee = reg.selection_fee_inr ?? 0;
   const selPaid = reg.selection_paid_amount ?? 0;

@@ -27,6 +27,58 @@ export async function fetchChallengeBySlug(slug: string): Promise<Challenge | nu
   }
 }
 
+function getServerApiBase(): string {
+  return (
+    process.env.INTERNAL_API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    "http://localhost:8080/api/v1"
+  );
+}
+
+export async function getServerCurrentEvent(): Promise<CurrentEventPayload | null> {
+  try {
+    const res = await fetch(`${getServerApiBase()}/events/current`, {
+      next: { revalidate: 3600, tags: ["event-data"] },
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { success?: boolean; data?: CurrentEventPayload };
+    return json?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getServerChallengeBySlug(slug: string): Promise<Challenge | null> {
+  try {
+    const res = await fetch(
+      `${getServerApiBase()}/challenges/${encodeURIComponent(slug)}`,
+      { next: { revalidate: 3600, tags: ["event-data"] } },
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      success?: boolean;
+      data?: { challenge?: Challenge };
+    };
+    return json?.data?.challenge ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function triggerPublicRevalidation(slug?: string): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    await fetch("/api/revalidate", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(slug ? { slug } : {}),
+    });
+  } catch {
+    // Non-fatal: SSE still updates connected clients immediately
+  }
+}
+
 export function getActiveRegistrationTiers(ev: EventConfig | null | undefined): RegistrationTier[] {
   if (!ev?.registration_tiers || ev.registration_tiers.length === 0) {
     return [];
