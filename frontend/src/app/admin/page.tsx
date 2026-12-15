@@ -178,6 +178,18 @@ export default function AdminDashboardPage() {
   inqStatusRef.current = inqStatusFilter;
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [notifPage, setNotifPage] = useState(1);
+  const [notifStatusFilter, setNotifStatusFilter] = useState("");
+  const notifStatusRef = useRef(notifStatusFilter);
+  notifStatusRef.current = notifStatusFilter;
+  const [notifSearch, setNotifSearch] = useState("");
+  const notifSearchRef = useRef(notifSearch);
+  notifSearchRef.current = notifSearch;
+  const [notifCounts, setNotifCounts] = useState<{
+    sent: number;
+    queued: number;
+    failed: number;
+    logged_dev: number;
+  }>({ sent: 0, queued: 0, failed: 0, logged_dev: 0 });
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditPage, setAuditPage] = useState(1);
 
@@ -296,6 +308,8 @@ export default function AdminDashboardPage() {
           loadSubmissions();
         } else if (eventName === "inquiries_updated") {
           loadInquiries();
+        } else if (eventName === "notifications_updated") {
+          loadNotifications();
         } else if (eventName === "event_updated") {
           loadOverview();
           loadChallenges();
@@ -420,10 +434,21 @@ export default function AdminDashboardPage() {
       .catch(() => {});
   };
 
-  const loadNotifications = (page = notifPage) => {
-    apiFetch<{ notifications: NotificationRecord[] }>(`/admin/notifications?page=${page}&limit=25`, { isAdmin: true })
+  const loadNotifications = (
+    page = notifPage,
+    status = notifStatusRef.current,
+    search = notifSearchRef.current,
+  ) => {
+    const params = new URLSearchParams({ page: String(page), limit: "25" });
+    if (status) params.set("status", status);
+    if (search.trim()) params.set("search", search.trim());
+    apiFetch<{
+      notifications: NotificationRecord[];
+      counts?: { sent: number; queued: number; failed: number; logged_dev: number };
+    }>(`/admin/notifications?${params.toString()}`, { isAdmin: true })
       .then((r) => {
         setNotifications(r.notifications || []);
+        if (r.counts) setNotifCounts(r.counts);
         setNotifPage(page);
       })
       .catch(() => {});
@@ -1767,8 +1792,19 @@ export default function AdminDashboardPage() {
             auditLogs={auditLogs}
             canSend={canConfig}
             notifPage={notifPage}
+            notifStatusFilter={notifStatusFilter}
+            notifSearch={notifSearch}
+            notifCounts={notifCounts}
             auditPage={auditPage}
             onNotifPageChange={(nextPage) => loadNotifications(nextPage)}
+            onNotifFilterChange={(nextStatus) => {
+              setNotifStatusFilter(nextStatus);
+              loadNotifications(1, nextStatus, notifSearch);
+            }}
+            onNotifSearchChange={(nextSearch) => {
+              setNotifSearch(nextSearch);
+              loadNotifications(1, notifStatusFilter, nextSearch);
+            }}
             onAuditPageChange={(nextPage) => loadAuditLogs(nextPage)}
             onRefresh={loadOperations}
           />

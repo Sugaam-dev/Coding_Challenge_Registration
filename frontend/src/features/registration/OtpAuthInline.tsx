@@ -426,6 +426,19 @@ export function OtpAuthInline({
       </div>
       )}
 
+      {mode === "login" && !(registerOtpSent || otpSent || resetOtpSent || needsProfileCompletion) && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00D4FF]/25 bg-[#00D4FF]/10 px-3.5 py-2 text-[11px] text-[#D8E2F8]">
+          <span>Added by a Team Leader? Sign in directly with your registered email — no password needed.</span>
+          <button
+            type="button"
+            onClick={() => switchMode("otp")}
+            className="font-bold text-[#00D4FF] hover:underline whitespace-nowrap"
+          >
+            Use Email OTP →
+          </button>
+        </div>
+      )}
+
       {needsProfileCompletion ? (
         <form onSubmit={handleCompleteProfile} noValidate className="mt-5 space-y-4">
           <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">

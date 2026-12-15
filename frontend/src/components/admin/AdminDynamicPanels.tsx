@@ -716,8 +716,13 @@ interface OperationsPanelProps {
   auditLogs: AuditLogRecord[];
   canSend: boolean;
   notifPage: number;
+  notifStatusFilter: string;
+  notifSearch: string;
+  notifCounts: { sent: number; queued: number; failed: number; logged_dev: number };
   auditPage: number;
   onNotifPageChange: (page: number) => void;
+  onNotifFilterChange: (status: string) => void;
+  onNotifSearchChange: (search: string) => void;
   onAuditPageChange: (page: number) => void;
   onRefresh: () => void;
 }
@@ -727,12 +732,19 @@ export function AdminOperationsPanel({
   auditLogs,
   canSend,
   notifPage,
+  notifStatusFilter,
+  notifSearch,
+  notifCounts,
   auditPage,
   onNotifPageChange,
+  onNotifFilterChange,
+  onNotifSearchChange,
   onAuditPageChange,
   onRefresh,
 }: OperationsPanelProps) {
   const toast = useToast();
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [retryingAll, setRetryingAll] = useState(false);
   const [form, setForm] = useState({
     recipient_email: "",
     recipient_name: "",
@@ -778,6 +790,38 @@ export function AdminOperationsPanel({
       onRefresh();
     } catch (err) {
       setMsg((err as Error).message || "Failed to send notification.");
+    }
+  };
+
+  const handleRetryOne = async (id: string) => {
+    setRetryingId(id);
+    try {
+      const res = await apiFetch<{ message?: string }>(`/admin/notifications/${id}/retry`, {
+        method: "POST",
+        isAdmin: true,
+      });
+      toast.success(res.message || "Email queued for resend.");
+      onRefresh();
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to resend email.");
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
+  const handleRetryAllFailed = async () => {
+    setRetryingAll(true);
+    try {
+      const res = await apiFetch<{ retried: number; message?: string }>("/admin/notifications/retry-failed", {
+        method: "POST",
+        isAdmin: true,
+      });
+      toast.success(res.message || `${res.retried} failed email(s) queued for resend.`);
+      onRefresh();
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to resend failed emails.");
+    } finally {
+      setRetryingAll(false);
     }
   };
 
@@ -865,17 +909,106 @@ export function AdminOperationsPanel({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="glass-panel rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-white">Recent Email Logs ({notifications.length})</h3>
-          <div className="max-h-80 overflow-y-auto space-y-2 text-xs">
-            {notifications.map((n) => (
-              <div key={n.id} className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-3">
-                <div className="flex justify-between gap-2">
-                  <span className="font-semibold text-white truncate">{n.recipient_email}</span>
-                  <span className="text-[#00D4FF]">{n.delivery_status}</span>
-                </div>
-                <p className="text-[#AAB4C8] truncate">{n.subject}</p>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">Email Delivery Logs</h3>
+            {canSend && notifCounts.failed > 0 && (
+              <button
+                type="button"
+                disabled={retryingAll}
+                onClick={handleRetryAllFailed}
+                className="rounded-lg bg-rose-500/20 border border-rose-400/40 px-3 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+              >
+                {retryingAll ? "Resending..." : `Resend All Failed (${notifCounts.failed})`}
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {[
+              { key: "", label: `All (${notifCounts.sent + notifCounts.queued + notifCounts.failed + notifCounts.logged_dev})` },
+              { key: "SENT", label: `Sent (${notifCounts.sent})` },
+              { key: "QUEUED", label: `Queued (${notifCounts.queued})` },
+              { key: "FAILED", label: `Failed (${notifCounts.failed})` },
+            ].map((pill) => (
+              <button
+                key={pill.key || "all"}
+                type="button"
+                onClick={() => onNotifFilterChange(pill.key)}
+                className={`rounded-lg border px-2.5 py-1 font-semibold transition ${
+                  notifStatusFilter === pill.key
+                    ? "border-[#00D4FF] bg-[#00D4FF]/15 text-[#00D4FF]"
+                    : "border-white/10 bg-[#080D1B]/70 text-[#AAB4C8] hover:text-white"
+                }`}
+              >
+                {pill.label}
+              </button>
             ))}
+          </div>
+
+          <input
+            type="text"
+            placeholder="Filter by recipient email, subject, or error..."
+            value={notifSearch}
+            onChange={(e) => onNotifSearchChange(e.target.value)}
+            className="w-full rounded-xl border border-white/15 bg-[#080D1B] px-3 py-1.5 text-xs text-white placeholder-[#6B7691]"
+          />
+
+          <div className="max-h-96 overflow-y-auto space-y-2 text-xs">
+            {notifications.length === 0 ? (
+              <p className="py-6 text-center text-[#AAB4C8]">No email logs matching this filter.</p>
+            ) : (
+              notifications.map((n) => {
+                const statusBadge =
+                  n.delivery_status === "SENT"
+                    ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-300"
+                    : n.delivery_status === "FAILED"
+                      ? "border-rose-400/40 bg-rose-500/15 text-rose-300"
+                      : n.delivery_status === "QUEUED"
+                        ? "border-amber-400/35 bg-amber-500/15 text-amber-200"
+                        : "border-white/15 bg-white/5 text-[#AAB4C8]";
+                return (
+                  <div key={n.id} className="rounded-xl border border-white/10 bg-[#080D1B]/80 p-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-white truncate">{n.recipient_email}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${statusBadge}`}>
+                          {n.delivery_status}
+                          {n.delivery_status === "QUEUED" && (n.max_attempts ?? 0) > 0
+                            ? ` (${n.attempts ?? 0}/${n.max_attempts})`
+                            : ""}
+                        </span>
+                        {canSend && n.delivery_status !== "QUEUED" && (
+                          <button
+                            type="button"
+                            disabled={retryingId === n.id}
+                            onClick={() => handleRetryOne(n.id)}
+                            className="rounded-md border border-[#00D4FF]/40 bg-[#00D4FF]/10 px-2 py-0.5 text-[10px] font-bold text-[#00D4FF] hover:bg-[#00D4FF]/20 disabled:opacity-50"
+                          >
+                            {retryingId === n.id ? "Sending..." : "Resend"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-[#DCE3F2] truncate">{n.subject}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#7D8AA4]">
+                      <span>
+                        {n.template_key} • {n.provider}
+                      </span>
+                      <span>
+                        {n.sent_at
+                          ? `Sent: ${new Date(n.sent_at).toLocaleString("en-IN")}`
+                          : `Queued: ${new Date(n.created_at).toLocaleString("en-IN")}`}
+                      </span>
+                    </div>
+                    {n.error_message && (
+                      <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-200 break-words">
+                        Reason: {n.error_message}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
           <div className="flex items-center justify-between text-xs text-[#AAB4C8] pt-1">
             <button

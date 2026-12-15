@@ -130,6 +130,9 @@ export interface NotificationRecord {
   provider: string;
   delivery_status: string;
   error_message?: string;
+  attempts?: number;
+  max_attempts?: number;
+  next_attempt_at?: string | null;
   created_at: string;
   sent_at?: string | null;
 }

@@ -279,11 +279,19 @@ export default function ParticipantDashboardPage() {
                     aria-label="Select Registration"
                     className="rounded-xl border border-white/15 bg-[#0D152B] px-3 py-2 text-xs font-semibold text-white"
                   >
-                    {registrations.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.registration_code} — {r.challenge_sector}: {r.challenge_title} ({r.registration_status.replaceAll("_", " ")})
-                      </option>
-                    ))}
+                    {registrations.map((r) => {
+                      const roleTag =
+                        r.registration_type === "solo"
+                          ? "Solo"
+                          : r.team_leader_email.toLowerCase() === user.email.toLowerCase()
+                            ? "Team Lead"
+                            : "Team Member";
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {r.registration_code} — {r.challenge_sector}: {r.challenge_title} • {roleTag} ({r.registration_status.replaceAll("_", " ")})
+                        </option>
+                      );
+                    })}
                   </select>
                 )}
                 {event?.is_registration_open &&
