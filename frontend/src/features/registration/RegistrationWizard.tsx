@@ -1637,45 +1637,92 @@ export function RegistrationWizard() {
                     <p className="text-xs text-[#AAB4C8]">
                       Supports UPI, Credit/Debit Cards, and NetBanking. Verification happens server-side immediately after completion.
                     </p>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={async () => {
-                        setSubmitting(true);
-                        setGlobalError(null);
-                        try {
-                          const cfRes = await launchCashfreeCheckout(
-                            activePayment.provider_session_id!,
-                            activePayment.provider_env
-                          );
-                          if (!cfRes.completed && cfRes.error) {
-                            setGlobalError(cfRes.error);
-                          }
-                          const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
-                            method: "POST",
-                            headers: { "Idempotency-Key": `cf_ver_${activePayment.order_id}_${Date.now()}` },
-                            body: JSON.stringify({ order_id: activePayment.order_id }),
-                          });
-                          setActivePayment(ver.payment);
-                          setPendingReg(ver.registration);
-                          if (ver.payment.payment_status === "SUCCESS" && ver.registration.registration_status === "CONFIRMED") {
-                            trackAnalyticsEvent("registration_completed", {
-                              challenge_slug: ver.registration.challenge_slug,
-                              registration_type: ver.registration.registration_type,
+                    {activePayment.payment_status === "FAILED" ||
+                    activePayment.payment_status === "CANCELLED" ||
+                    activePayment.payment_status === "EXPIRED" ? (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleCreateRetryOrder}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#00D4FF] px-5 py-2.5 text-xs font-bold text-[#080D1B] disabled:opacity-50"
+                      >
+                        {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                        {submitting ? "Creating Retry Order..." : "Initiate Safe Payment Retry"}
+                      </button>
+                    ) : activePayment.payment_status === "PENDING" ? (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setSubmitting(true);
+                          setGlobalError(null);
+                          try {
+                            const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+                              method: "POST",
+                              headers: { "Idempotency-Key": `cf_ver_${activePayment.order_id}_${Date.now()}` },
+                              body: JSON.stringify({ order_id: activePayment.order_id }),
                             });
-                            setStep(8);
+                            setActivePayment(ver.payment);
+                            setPendingReg(ver.registration);
+                            if (ver.payment.payment_status === "SUCCESS" && ver.registration.registration_status === "CONFIRMED") {
+                              trackAnalyticsEvent("registration_completed", {
+                                challenge_slug: ver.registration.challenge_slug,
+                                registration_type: ver.registration.registration_type,
+                              });
+                              setStep(8);
+                            }
+                          } catch (err) {
+                            setGlobalError((err as Error).message || "Unable to verify Cashfree payment status.");
+                          } finally {
+                            setSubmitting(false);
                           }
-                        } catch (err) {
-                          setGlobalError((err as Error).message || "Unable to complete Cashfree checkout.");
-                        } finally {
-                          setSubmitting(false);
-                        }
-                      }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-xs font-bold text-white disabled:opacity-50"
-                    >
-                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                      {submitting ? "Verifying Payment..." : "Pay Now via Cashfree"}
-                    </button>
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl border border-[#00D4FF]/50 bg-[#00D4FF]/15 px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                        {submitting ? "Checking Status..." : "Refresh Payment Status"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setSubmitting(true);
+                          setGlobalError(null);
+                          try {
+                            const cfRes = await launchCashfreeCheckout(
+                              activePayment.provider_session_id!,
+                              activePayment.provider_env
+                            );
+                            if (!cfRes.completed && cfRes.error) {
+                              setGlobalError(cfRes.error);
+                            }
+                            const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+                              method: "POST",
+                              headers: { "Idempotency-Key": `cf_ver_${activePayment.order_id}_${Date.now()}` },
+                              body: JSON.stringify({ order_id: activePayment.order_id }),
+                            });
+                            setActivePayment(ver.payment);
+                            setPendingReg(ver.registration);
+                            if (ver.payment.payment_status === "SUCCESS" && ver.registration.registration_status === "CONFIRMED") {
+                              trackAnalyticsEvent("registration_completed", {
+                                challenge_slug: ver.registration.challenge_slug,
+                                registration_type: ver.registration.registration_type,
+                              });
+                              setStep(8);
+                            }
+                          } catch (err) {
+                            setGlobalError((err as Error).message || "Unable to complete Cashfree checkout.");
+                          } finally {
+                            setSubmitting(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-6 py-3 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                        {submitting ? "Verifying Payment..." : "Pay Now via Cashfree"}
+                      </button>
+                    )}
                   </div>
                 ) : activePayment.provider === "dummy" || (!activePayment.provider && IS_DEV_MODE) ? (
                   <div className="mt-6 rounded-2xl border border-[#4263FF]/40 bg-[#4263FF]/10 p-5">

@@ -144,9 +144,24 @@ export default function ParticipantDashboardPage() {
         })
           .then((ver) => {
             setRegistrations((prev) => prev.map((r) => (r.id === ver.registration.id ? ver.registration : r)));
-            window.history.replaceState({}, "", "/dashboard");
+            if (ver.registration.registration_status === "CONFIRMED") {
+              toast.success("Payment verified! Registration confirmed.");
+            } else if (ver.payment.payment_status === "PENDING") {
+              toast.info("Payment is awaiting confirmation from your bank/UPI.");
+            } else if (
+              ver.payment.payment_status === "FAILED" ||
+              ver.payment.payment_status === "CANCELLED" ||
+              ver.payment.payment_status === "EXPIRED"
+            ) {
+              toast.error(ver.payment.failure_reason || "Payment did not complete. You can retry from your Dashboard.");
+            }
           })
-          .catch(() => {});
+          .catch((err) => {
+            toast.error((err as Error).message || "Unable to verify returned payment status.");
+          })
+          .finally(() => {
+            window.history.replaceState({}, "", "/dashboard");
+          });
       }
     }
 
@@ -874,41 +889,86 @@ export default function ParticipantDashboardPage() {
                   <p className="text-[11px] text-[#AAB4C8]">
                     Status: <strong className="text-white">{checkoutOrder.payment_status}</strong> • UPI, Cards &amp; NetBanking supported
                   </p>
-                  <button
-                    type="button"
-                    disabled={checkoutBusy}
-                    onClick={async () => {
-                      setCheckoutBusy(true);
-                      setCheckoutError(null);
-                      try {
-                        const cfRes = await launchCashfreeCheckout(
-                          checkoutOrder.provider_session_id!,
-                          checkoutOrder.provider_env
-                        );
-                        if (!cfRes.completed && cfRes.error) {
-                          setCheckoutError(cfRes.error);
+                  {checkoutOrder.payment_status === "FAILED" ||
+                  checkoutOrder.payment_status === "CANCELLED" ||
+                  checkoutOrder.payment_status === "EXPIRED" ? (
+                    <button
+                      type="button"
+                      disabled={checkoutBusy}
+                      onClick={openCheckoutModal}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#00D4FF] px-5 py-2.5 text-xs font-bold text-[#080D1B] disabled:opacity-50"
+                    >
+                      {checkoutBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      {checkoutBusy ? "Creating Order..." : "Retry Payment"}
+                    </button>
+                  ) : checkoutOrder.payment_status === "PENDING" ? (
+                    <button
+                      type="button"
+                      disabled={checkoutBusy}
+                      onClick={async () => {
+                        setCheckoutBusy(true);
+                        setCheckoutError(null);
+                        try {
+                          const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+                            method: "POST",
+                            headers: { "Idempotency-Key": `dash_cf_${checkoutOrder.order_id}_${Date.now()}` },
+                            body: JSON.stringify({ order_id: checkoutOrder.order_id }),
+                          });
+                          setCheckoutOrder(ver.payment);
+                          setRegistrations((prev) => prev.map((r) => (r.id === ver.registration.id ? ver.registration : r)));
+                          if (ver.registration.registration_status === "CONFIRMED") {
+                            setCheckoutOpen(false);
+                            toast.success("Payment verified! Registration confirmed.");
+                          }
+                        } catch (err) {
+                          setCheckoutError((err as Error).message || "Unable to verify Cashfree payment status.");
+                        } finally {
+                          setCheckoutBusy(false);
                         }
-                        const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
-                          method: "POST",
-                          headers: { "Idempotency-Key": `dash_cf_${checkoutOrder.order_id}_${Date.now()}` },
-                          body: JSON.stringify({ order_id: checkoutOrder.order_id }),
-                        });
-                        setCheckoutOrder(ver.payment);
-                        setRegistrations((prev) => prev.map((r) => (r.id === ver.registration.id ? ver.registration : r)));
-                        if (ver.registration.registration_status === "CONFIRMED") {
-                          setCheckoutOpen(false);
+                      }}
+                      className="inline-flex items-center gap-2 rounded-xl border border-[#00D4FF]/50 bg-[#00D4FF]/15 px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {checkoutBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      {checkoutBusy ? "Checking Status..." : "Refresh Payment Status"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={checkoutBusy}
+                      onClick={async () => {
+                        setCheckoutBusy(true);
+                        setCheckoutError(null);
+                        try {
+                          const cfRes = await launchCashfreeCheckout(
+                            checkoutOrder.provider_session_id!,
+                            checkoutOrder.provider_env
+                          );
+                          if (!cfRes.completed && cfRes.error) {
+                            setCheckoutError(cfRes.error);
+                          }
+                          const ver = await apiFetch<{ payment: PaymentRecord; registration: Registration }>("/payments/verify", {
+                            method: "POST",
+                            headers: { "Idempotency-Key": `dash_cf_${checkoutOrder.order_id}_${Date.now()}` },
+                            body: JSON.stringify({ order_id: checkoutOrder.order_id }),
+                          });
+                          setCheckoutOrder(ver.payment);
+                          setRegistrations((prev) => prev.map((r) => (r.id === ver.registration.id ? ver.registration : r)));
+                          if (ver.registration.registration_status === "CONFIRMED") {
+                            setCheckoutOpen(false);
+                            toast.success("Payment verified! Registration confirmed.");
+                          }
+                        } catch (err) {
+                          setCheckoutError((err as Error).message || "Unable to launch Cashfree checkout.");
+                        } finally {
+                          setCheckoutBusy(false);
                         }
-                      } catch (err) {
-                        setCheckoutError((err as Error).message || "Unable to launch Cashfree checkout.");
-                      } finally {
-                        setCheckoutBusy(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    {checkoutBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CreditCard className="h-3.5 w-3.5" />}
-                    {checkoutBusy ? "Verifying Payment..." : "Pay Now via Cashfree"}
-                  </button>
+                      }}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#4263FF] to-[#00D4FF] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {checkoutBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CreditCard className="h-3.5 w-3.5" />}
+                      {checkoutBusy ? "Verifying Payment..." : "Pay Now via Cashfree"}
+                    </button>
+                  )}
                 </div>
               ) : checkoutOrder.provider === "dummy" || (!checkoutOrder.provider && IS_DEV_MODE) ? (
                 <div className="space-y-3 rounded-xl border border-[#4263FF]/30 bg-[#4263FF]/10 p-4">
